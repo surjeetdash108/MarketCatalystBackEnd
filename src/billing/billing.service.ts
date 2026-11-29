@@ -496,7 +496,7 @@ export class BillingService {
       renewalAmount: price.amount,
       consent: {
         version: CONSENT_VERSION,
-        text: consentText(price.planId, price.interval, trialDays),
+        text: consentText(price.planId, price.interval),
       },
       refundPolicy: refundPolicy(),
       providerConnected: provider !== null,
@@ -707,7 +707,7 @@ export class BillingService {
           consent: {
             acceptedAt: now,
             version: CONSENT_VERSION,
-            text: consentText(price.planId, price.interval, trialDays),
+            text: consentText(price.planId, price.interval),
             planId: price.planId,
             interval: price.interval,
             price: price.amount,
@@ -813,7 +813,7 @@ export class BillingService {
           : new Date(preview.prorationDate).toISOString(),
       consent: {
         version: CONSENT_VERSION,
-        text: consentText(target.planId, target.interval, 0),
+        text: consentText(target.planId, target.interval),
       },
       fromPlanId: m.planId,
       fromInterval: m.interval,
@@ -959,7 +959,7 @@ export class BillingService {
             kind,
             result: result.status,
             version: CONSENT_VERSION,
-            text: consentText(target.planId, target.interval, 0),
+            text: consentText(target.planId, target.interval),
             price: target.amount,
             currency: target.currency,
             acceptedAt: this.clock.nowIso(),

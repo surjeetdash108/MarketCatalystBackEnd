@@ -236,6 +236,12 @@ export class EmailService {
         ],
       );
     }
+    // A $0 first payment (a 100% code) isn't announced as a charge.
+    const chargedLine =
+      p.amount > 0
+        ? `You were charged ${money(p.amount, p.currency)}. It renews on ${longDate(p.renewsAt)} unless you cancel.`
+        : `It renews on ${longDate(p.renewsAt)} unless you cancel.`;
+    const shownAmount = p.amount > 0 ? p.amount : (p.renewalAmount ?? p.amount);
     if (p.planId === "pro" || p.planId === "elite") {
       const annual = p.interval === "annual";
       return this.sendTemplate(
@@ -245,13 +251,13 @@ export class EmailService {
         p.planId === "pro" ? "pro-confirmed" : "elite-confirmed",
         {
           billing: annual ? "Annual" : "Monthly",
-          amount: `${money(p.amount, p.currency)}${p.planId === "elite" ? (annual ? " / year" : " / month") : ""}`,
+          amount: `${money(shownAmount, p.currency)}${p.planId === "elite" ? (annual ? " / year" : " / month") : ""}`,
           card: "Card on file",
           nextBilling: shortDate(p.renewsAt),
         },
         [
           `Your ${planName(p.planId)} plan (${p.interval}) is active.`,
-          `You were charged ${money(p.amount, p.currency)}. It renews on ${longDate(p.renewsAt)} unless you cancel.`,
+          chargedLine,
         ],
       );
     }
@@ -261,7 +267,7 @@ export class EmailService {
       `Welcome to MarketCatalyst ${planName(p.planId)}`,
       [
         `Your ${planName(p.planId)} plan (${p.interval}) is active.`,
-        `You were charged ${money(p.amount, p.currency)}. It renews on ${longDate(p.renewsAt)} unless you cancel.`,
+        chargedLine,
         "Cancel anytime. You keep access until the end of your billing period.",
       ],
     );
@@ -280,8 +286,8 @@ export class EmailService {
   ) {
     return this.send("upgrade", to, `You're now on ${planName(p.planId)}`, [
       `Your plan changed from ${planName(p.fromPlanId)} to ${planName(p.planId)} (${p.interval}). The new features are available now.`,
-      p.charged != null
-        ? `Prorated charge today: ${money(p.charged, p.currency)}.`
+      p.charged != null && p.charged > 0
+        ? `Charged today: ${money(p.charged, p.currency)}.`
         : "",
       `Next renewal: ${longDate(p.renewsAt)}.`,
     ]);
@@ -301,9 +307,9 @@ export class EmailService {
   ) {
     return this.send("downgraded", to, `You're now on ${planName(p.planId)}`, [
       `Your plan changed from ${planName(p.fromPlanId)} to ${planName(p.planId)} (${p.interval}) today.`,
-      `The unused part of ${planName(p.fromPlanId)} was credited to your account and is used automatically on your next invoice(s); it is not refunded to your card.`,
+      // Nothing to credit (a trial, or a $0 period): say nothing about money.
       p.creditBalance != null && p.creditBalance > 0
-        ? `Your account credit is now ${money(p.creditBalance, p.currency)}.`
+        ? `The unused part of ${planName(p.fromPlanId)} was credited to your account and is used automatically on your next invoice(s); it is not refunded to your card. Your account credit is now ${money(p.creditBalance, p.currency)}.`
         : "",
       `Next renewal: ${longDate(p.renewsAt)}.`,
     ]);

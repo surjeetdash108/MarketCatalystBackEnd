@@ -12,7 +12,7 @@ afterEach(async () => {
 });
 
 describe("new-account intro: 7 days of Market Catalyst, no card, then Choose a plan", () => {
-  it("a new account without a plan gets Market Catalyst only, for 7 days, then no plan", async () => {
+  it("a new account without a plan gets every module for 7 days, then no plan", async () => {
     // The trial shares the intro's window (account creation + 7 days).
     a = await billingApp({ env: { SUBSCRIPTIONS_ENABLED: "true", TRIAL_DAYS: "7" } });
     const u = a.user("n1");
@@ -23,7 +23,8 @@ describe("new-account intro: 7 days of Market Catalyst, no card, then Choose a p
     expect(me.entitlements.screener).toBe(true);
     expect(me.entitlements.chartsDaily).toBe(true); // Stock Intelligence
     expect(me.entitlements.moneyFlow).toBe(true); // Money Flow
-    expect(me.entitlements.strategyLab).toBe(false); // Strategy Lab (Elite only)
+    expect(me.entitlements.strategyLab).toBe(true); // Strategy Lab
+    expect(me.entitlements.alphaSignals).toBe(true); // Alpha Signals
     a.clock.freeze(END7 + 1000);
     me = (await u.get("/api/me/entitlements")).body;
     expect(me).toMatchObject({ planId: "none", introEndsAt: null });
