@@ -74,6 +74,7 @@ import { SecEdgarService } from "../vendors/sec-edgar/sec-edgar.service";
 import { isoDate } from "../common/date.util";
 import { etDate, isSessionEnded } from "../common/market-calendar.util";
 import { fetchOlderDaily, prependOlder, type DailyBar } from "./long-history";
+import { hasBigJump, hasSplitBreak, type SplitLike } from "./split-seam";
 import { invisibleOnWhite } from "./logo-visibility";
 import {
   groupCandles,
@@ -773,6 +774,10 @@ export class OnDemandService implements OnModuleDestroy {
         isFresh(doc.createdAt, resolution) &&
         (doc.rangeDays ?? 0) >= fetchDays
       ) {
+        // A doc that already mixes two split bases is rebuilt now, not at its
+        // next refresh (which would keep the old bars as stored).
+        const repaired = await this.rebuildIfSplitBroken(ticker, resolution, doc, ref);
+        if (repaired) return { doc: repaired, source: "vendor" };
         this.memBars.set(key, doc);
         this.stats.barsFirestoreHits++;
         return { doc, source: "firestore" };
@@ -787,7 +792,11 @@ export class OnDemandService implements OnModuleDestroy {
           doc,
           ref,
         );
-        return { doc: fresh, source: "vendor" };
+        // The refresh keeps every bar older than its 7-day window as stored, so
+        // a split that executed since they were stored leaves them on the old
+        // basis: rebuild the whole series when the seam matches a known split.
+        const rebuilt = await this.rebuildIfSplitBroken(ticker, resolution, fresh, ref);
+        return { doc: rebuilt ?? fresh, source: "vendor" };
       }
       // Too narrow — a wider window was requested than ever stored. This is the
       // one genuine full fetch (backfill), still a single vendor call.
@@ -799,6 +808,43 @@ export class OnDemandService implements OnModuleDestroy {
     // 3. Vendor (coalesced) — first-ever request for this ticker+resolution.
     const fresh = await this.fetchAndStore(ticker, resolution, fetchDays, ref);
     return { doc: fresh, source: "vendor" };
+  }
+
+  /** `ticker_resolution@createdAt` of docs already checked for a split seam, so each version is checked once per instance. */
+  private readonly splitSeamChecked = new Set<string>();
+
+  /**
+   * Re-fetches a whole doc when its bars mix two split bases (see split-seam.ts:
+   * SNDK showed 835 -> 110 and a $2,000 axis after its 1-for-8). Null when the
+   * series is clean, when the jump matches no known split (a genuine crash), or
+   * on any failure; the doc is then served as it is. Splits are only looked up
+   * when the series has a jump of 1.6x or more, so ordinary docs cost nothing.
+   */
+  private async rebuildIfSplitBroken(
+    ticker: string,
+    resolution: Resolution,
+    doc: BarsDoc,
+    ref: FirebaseFirestore.DocumentReference,
+  ): Promise<BarsDoc | null> {
+    if (!(doc.rangeDays > 0) || !hasBigJump(doc.bars)) return null;
+    const tag = `${ticker}_${resolution}@${doc.createdAt}`;
+    if (this.splitSeamChecked.has(tag)) return null;
+    if (this.splitSeamChecked.size > 5000) this.splitSeamChecked.clear();
+    this.splitSeamChecked.add(tag);
+    try {
+      const sp = await this.getSplits(ticker);
+      const list = Array.isArray(sp?.splits) ? (sp!.splits as SplitLike[]) : [];
+      if (!hasSplitBreak(doc.bars, list)) return null;
+      this.logger.warn(
+        `${ticker} ${resolution} bars mix two split bases; re-fetching the whole series`,
+      );
+      return await this.fetchAndStore(ticker, resolution, doc.rangeDays, ref);
+    } catch (err) {
+      this.logger.warn(
+        `split-seam check failed for ${ticker} ${resolution}: ${(err as Error)?.message ?? err}`,
+      );
+      return null;
+    }
   }
 
   /**
