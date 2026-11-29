@@ -182,3 +182,10 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - After (backend prod f9c93dc, UI prod a617ec8): worker `market-catalyst-backend-00343-5vq`, live `market-catalyst-live-00293-lr8`, both jobs on `…@sha256:86c25c1302d5…`. `ADMIN_EDITOR_EMAILS=pradeep@conyxit.com` set on both services.
 - Firebase user `pradeep@conyxit.com` created (uid f0GUr676VufHiYbAzBxsYODOve92, email verified).
 - Roll back: `gcloud run services update-traffic market-catalyst-backend --to-revisions=market-catalyst-backend-00342-5hv=100` and `… market-catalyst-live --to-revisions=market-catalyst-live-00292-b5k=100`; UI via the Firebase Hosting console. To revoke only Pradeep: `--remove-env-vars ADMIN_EDITOR_EMAILS` on both services, or disable the Firebase user.
+
+## 2026-11-30 ET — billing emails (one per event), checkout consent wording, full-access free trial, new upgrade pop-up
+- Before: worker `market-catalyst-backend-00343-5vq`, live `market-catalyst-live-00293-lr8`, premarket-job / history-backfill-job on `…@sha256:86c25c1302d5…`. UI hosting `681d454db39499c9`. Website prod e9a1391.
+- After (backend prod 1b78f52, UI prod bddaa23, website prod 40c4e4d): worker `market-catalyst-backend-00344-zzs`, live `market-catalyst-live-00294-kc6`, both jobs on `…@sha256:5df7ba1b99ee…`. UI hosting `3afd303d51d2e913`. Website `build-2026-11-29-001`.
+- Behaviour changes: notice email no longer doubled; no receipt for $0, first-payment or upgrade invoices (welcome / upgrade email confirms them); consent text has no "after the trial" (CONSENT_VERSION 2026-11-30.1); intro and TRIALING open every module (Strategy Lab + Alpha Signals on any plan) until the first payment.
+- Code only (no env, rules or Firestore data changes).
+- Roll back: `gcloud run services update-traffic market-catalyst-backend --to-revisions=market-catalyst-backend-00343-5vq=100` and `… market-catalyst-live --to-revisions=market-catalyst-live-00293-lr8=100`; jobs `--image …@sha256:86c25c1302d57c6be28c9656184057d0c5f26b36f8fb6307f8b0061220e0cf2e`; UI back to hosting version `681d454db39499c9` via the Firebase Hosting console; website via the App Hosting console.
