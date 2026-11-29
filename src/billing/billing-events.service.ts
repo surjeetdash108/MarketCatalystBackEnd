@@ -597,6 +597,25 @@ export class BillingEventsService implements OnModuleInit {
     return "processed";
   }
 
+  /**
+   * What the upgrade's own invoice charged, so the "You're now on X" email can
+   * carry it and stand in for the receipt (one email per change). Null when
+   * nothing was charged or it can't be read.
+   */
+  private async upgradeCharge(subscriptionId: string | null): Promise<number | null> {
+    if (!this.provider || !subscriptionId) return null;
+    try {
+      const sub = await this.provider.getSubscription(subscriptionId);
+      if (!sub?.latestInvoiceId) return null;
+      const inv = await this.provider.getInvoice(sub.latestInvoiceId);
+      if (!inv || inv.billingReason !== "subscription_update") return null;
+      const charged = inv.status === "paid" ? inv.amountPaid : inv.total;
+      return charged > 0 ? charged : null;
+    } catch {
+      return null;
+    }
+  }
+
   private async recordChanges(
     uid: string,
     prev: MirrorDoc | undefined,
@@ -644,7 +663,7 @@ export class BillingEventsService implements OnModuleInit {
           fromPlanId: prev.planId,
           planId: next.planId,
           interval: next.interval,
-          charged: null,
+          charged: await this.upgradeCharge(next.subscriptionId),
           currency: next.currency ?? "USD",
           renewsAt: next.currentPeriodEnd,
         });
@@ -970,12 +989,19 @@ export class BillingEventsService implements OnModuleInit {
       }
       // Every receipt goes through our EmailSender (SendGrid); turn off Stripe's
       // own customer receipt emails so customers don't get two (docs/GO-LIVE.md).
-      await this.emails.receipt(email, {
-        planId: inv.planId,
-        amount: inv.amountPaid,
-        currency: inv.currency,
-        invoiceNumber: inv.number,
-      });
+      // No receipt for $0 (trials, fully credited changes), nor for the first
+      // payment or an upgrade: the welcome / "You're now on X" email already
+      // confirms that charge, so the customer gets one email per event.
+      const confirmedElsewhere =
+        inv.billingReason === "subscription_create" ||
+        inv.billingReason === "subscription_update";
+      if (inv.amountPaid > 0 && !confirmedElsewhere)
+        await this.emails.receipt(email, {
+          planId: inv.planId,
+          amount: inv.amountPaid,
+          currency: inv.currency,
+          invoiceNumber: inv.number,
+        });
     } else if (event.type === "invoice.action_required") {
       await this.emails.actionRequired(email, {
         planId: inv.planId,

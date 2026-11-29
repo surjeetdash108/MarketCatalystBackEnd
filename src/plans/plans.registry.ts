@@ -308,7 +308,6 @@ export const ENTITLEMENTS: EntitlementDef[] = [
     featureGroup: "alphaSignals",
     description:
       "See intraday and swing setups, bullish and bearish, with entry, stop and target levels.",
-    note: "not during the free trial",
   },
 
   // ── Not built: hidden everywhere, never sold ─────────────────────────────
@@ -467,7 +466,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
     id: "alphaSignals",
     name: "Alpha Signals",
     summary:
-      "Intraday and swing setups, bullish and bearish, each with an entry, stop and target. Opens once the free trial ends.",
+      "Intraday and swing setups, bullish and bearish, each with an entry, stop and target.",
   },
 ];
 
@@ -485,11 +484,11 @@ export const PLAN_GROUPS: Record<string, FeatureGroupId[]> = {
 };
 
 /**
- * Entitlements a plan grants but a free trial (TRIALING) does not: they open
- * once the first payment goes through. The intro never grants them either
- * (they are not in INTRO_GROUPS). An admin per-user override still wins.
+ * Every feature group we sell. The free window (the no-card intro and a
+ * TRIALING plan) opens all of them, whichever plan was picked; from the first
+ * payment the plan's own groups apply. An admin per-user override still wins.
  */
-export const TRIAL_WITHHELD: EntitlementKey[] = ["alphaSignals"];
+export const FREE_TRIAL_GROUPS: FeatureGroupId[] = [...PLAN_GROUPS.elite];
 
 export function groupOf(key: EntitlementKey): FeatureGroupId | undefined {
   return ENTITLEMENTS.find((e) => e.key === key)?.featureGroup;
@@ -601,11 +600,7 @@ export const TRIAL_DAYS = 7;
  * groups (no card), then "Choose a plan". Counted from account creation.
  */
 export const INTRO_DAYS = 7;
-export const INTRO_GROUPS: FeatureGroupId[] = [
-  "marketDesk",
-  "stockIntelligence",
-  "moneyFlow",
-];
+export const INTRO_GROUPS: FeatureGroupId[] = FREE_TRIAL_GROUPS;
 export const INTRO_PLAN_ID = "intro";
 /** @deprecated There is no default plan any more; kept as an alias of NO_PLAN_ID. */
 export const DEFAULT_PLAN_ID = NO_PLAN_ID;
@@ -940,7 +935,7 @@ export const PLAN_CARD_BULLETS: Record<string, string[]> = {
     "Everything in Pro",
     "Strategy Lab",
     "Backtest any strategy",
-    "Alpha Signals: intraday and swing setups (opens after the free trial)",
+    "Alpha Signals: intraday and swing setups",
   ],
 };
 

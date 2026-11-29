@@ -13,7 +13,7 @@ import {
   type SubscriptionStatus,
   INTRO_DAYS,
   INTRO_GROUPS,
-  TRIAL_WITHHELD,
+  FREE_TRIAL_GROUPS,
   INTRO_PLAN_ID,
   keysForGroups,
 } from "./plans.registry";
@@ -313,15 +313,17 @@ export class SubscriptionsService {
     // Admin-set per-user overrides (comped access, targeted revocation). The
     // user document is not client-writable for this field (firestore.rules).
     const overrides = (u.featureFlags ?? {}) as Record<string, boolean>;
+    // A free trial opens every module, whichever plan was picked.
+    const trialKeys =
+      effectiveStatus === "TRIALING"
+        ? new Set(keysForGroups(FREE_TRIAL_GROUPS))
+        : null;
     const entitlements = Object.fromEntries(
       ENTITLEMENT_KEYS.map((k) => [
         k,
         typeof overrides[k] === "boolean"
           ? overrides[k]
-          : // A free trial doesn't open TRIAL_WITHHELD features (Alpha Signals).
-            effectiveStatus === "TRIALING" && TRIAL_WITHHELD.includes(k)
-            ? false
-            : planEntitlements[k],
+          : trialKeys?.has(k) || planEntitlements[k],
       ]),
     ) as Record<EntitlementKey, boolean>;
 

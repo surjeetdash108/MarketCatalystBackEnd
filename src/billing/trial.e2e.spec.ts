@@ -25,9 +25,9 @@ describe("7-day free trial on every plan (once per email, card required)", () =>
       firstCharge: { amount: price, at: new Date(END7).toISOString() },
       total: price,
       renewsAt: new Date(END7).toISOString(),
-      consent: { version: CONSENT_VERSION, text: consentText(planId, "monthly", 7) },
+      consent: { version: CONSENT_VERSION, text: consentText(planId, "monthly") },
     });
-    expect(p.consent.text).toMatch(/^I understand my \w+ plan renews at \$\d+\/month after the trial until I cancel\. I agree to the Terms of Use and Privacy Policy\.$/);
+    expect(p.consent.text).toMatch(/^I understand my \w+ plan renews at \$\d+\/month until I cancel\. I agree to the Terms of Use and Privacy Policy\.$/);
   });
 
   it("checkout: nothing charged today, Pro unlocks now, the trial-started email, then the full price at day 7", async () => {
@@ -49,18 +49,29 @@ describe("7-day free trial on every plan (once per email, card required)", () =>
     expect((await u.get("/api/me/entitlements")).body).toMatchObject({ planId: "pro", status: "ACTIVE" });
   });
 
-  it("Elite trial: Strategy Lab opens now, Alpha Signals stays closed until the first payment", async () => {
+  it("a free trial opens every module, whichever plan; the plan's own modules apply from the first payment", async () => {
     a = await trialApp();
     const { u } = await a.subscribe("t2e", "elite", "monthly");
     let me = (await u.get("/api/me/entitlements")).body;
-    expect(me).toMatchObject({ planId: "elite", status: "TRIALING", trialWithheld: ["alphaSignals"] });
+    expect(me).toMatchObject({ planId: "elite", status: "TRIALING" });
     expect(me.entitlements.strategyLab).toBe(true);
-    expect(me.entitlements.alphaSignals).toBe(false);
-    expect(me.requiredPlan.alphaSignals).toBe("elite");
+    expect(me.entitlements.alphaSignals).toBe(true);
     await a.advanceDays(8);
     me = (await u.get("/api/me/entitlements")).body;
-    expect(me).toMatchObject({ planId: "elite", status: "ACTIVE", trialWithheld: [] });
+    expect(me).toMatchObject({ planId: "elite", status: "ACTIVE" });
     expect(me.entitlements.alphaSignals).toBe(true);
+
+    const pro = await a.subscribe("t2p", "pro", "monthly", "success", undefined, "pro.trial@example.com");
+    me = (await pro.u.get("/api/me/entitlements")).body;
+    expect(me).toMatchObject({ planId: "pro", status: "TRIALING" });
+    expect(me.entitlements.strategyLab).toBe(true);
+    expect(me.entitlements.alphaSignals).toBe(true);
+    await a.advanceDays(8);
+    me = (await pro.u.get("/api/me/entitlements")).body;
+    expect(me).toMatchObject({ planId: "pro", status: "ACTIVE" });
+    expect(me.entitlements.moneyFlow).toBe(true);
+    expect(me.entitlements.strategyLab).toBe(false);
+    expect(me.entitlements.alphaSignals).toBe(false);
   });
 
   it("once per email ever: a second account with the same inbox (gmail variant) gets no trial and pays today", async () => {
@@ -72,7 +83,7 @@ describe("7-day free trial on every plan (once per email, card required)", () =>
     expect(p.dueToday).toBe(p.total);
     const { checkout } = await a.subscribe("second", "starter", "monthly");
     expect(checkout.body.amountDueToday).toBeGreaterThan(0);
-    expect((a.fs.read("checkout_sessions", checkout.body.sessionId)?.consent as { text: string }).text).toBe(consentText("starter", "monthly", 0));
+    expect((a.fs.read("checkout_sessions", checkout.body.sessionId)?.consent as { text: string }).text).toBe(consentText("starter", "monthly"));
   });
 
   it("cancel during the trial: never charged, access ends when the trial ends", async () => {

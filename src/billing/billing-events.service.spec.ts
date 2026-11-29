@@ -73,7 +73,9 @@ describe("billing event handler: the only writer of billing state", () => {
         .ids("subscription_events")
         .map((id) => h.fs.read("subscription_events", id).type),
     ).toEqual(["subscribed"]);
-    expect(h.tags()).toEqual(expect.arrayContaining(["welcome", "receipt"]));
+    // The welcome confirms the first charge: no separate receipt for it.
+    expect(h.tags()).toContain("welcome");
+    expect(h.tags()).not.toContain("receipt");
     expect((await h.subscriptions.forUser("u1")).entitlements.moneyFlow).toBe(
       true,
     );
