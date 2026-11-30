@@ -140,7 +140,7 @@ export function cleanSubmission(body: unknown): Submission {
 
   let pulse: PulseInput | null = null;
   if (pulseRaw) {
-    const header = required(pulseRaw.header, "Pulse header");
+    const header = text(pulseRaw.header);
     const bodyText = required(pulseRaw.body, "Pulse body");
     const tickers = cleanTickers(pulseRaw.ticker ?? pulseRaw.tickers);
     pulse = { header, body: bodyText, ticker: tickers[0] ?? null };
@@ -149,7 +149,7 @@ export function cleanSubmission(body: unknown): Submission {
   let feed: FeedInput | null = null;
   if (feedRaw) {
     feed = {
-      header: required(feedRaw.header, "Live Feed header"),
+      header: text(feedRaw.header),
       body: required(feedRaw.body, "Live Feed body"),
       tickers: cleanTickers(feedRaw.tickers ?? feedRaw.ticker),
     };
@@ -159,10 +159,11 @@ export function cleanSubmission(body: unknown): Submission {
 
 /**
  * Pulse has no separate header field: the post is the header in bold
- * (Pulse rich text, "**…**"), a blank line, then the body.
+ * (Pulse rich text, "**…**"), a blank line, then the body. The header is
+ * optional; without one the post is the body alone.
  */
 export function pulseText(header: string, body: string): string {
-  return `**${header}**\n\n${body}`;
+  return header ? `**${header}**\n\n${body}` : body;
 }
 
 export interface FeedBullet {
