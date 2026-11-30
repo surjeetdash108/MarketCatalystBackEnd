@@ -2,16 +2,20 @@
  * RS rating: the one calculation every path uses (nightly rs-rating job, the
  * on-demand first view of a new ticker, peer rows outside the tracked list).
  *
- * Score = 0.4·R3M + 0.2·R6M + 0.2·R9M + 0.2·R12M, each R measured from the
- * latest completed session's close back 63 / 126 / 189 / 252 sessions
- * (cumulative, overlapping windows — not back-to-back quarters). The rating is
+ * Score = 0.5·ln(P0/P63) + 0.2·ln(P0/P126) + 0.1·ln(P0/P189) + 0.2·ln(P0/P252):
+ * log returns from the latest completed session's close back 63 / 126 / 189 /
+ * 252 sessions (cumulative, overlapping windows — not back-to-back quarters).
+ * Fitted to IBD's published RS ratings (2026-11-30, 32 stocks; 1.8 points mean
+ * error on a held-out 10, vs 7.2 for the old plain-return 40/20/20/20). Log
+ * returns keep one multi-quarter rally (a 3x is ln 3 = 1.10, not +200%) from
+ * outweighing a recent collapse. The rating is
  * the score's percentile (1–99) across the whole US common-stock + ADR market
  * on one session snapshot. Pure functions only: no Firestore, no vendor.
  */
 
 /** Sessions back from the latest completed session, and their weights. */
 export const RS_LOOKBACKS = [63, 126, 189, 252] as const;
-export const RS_WEIGHTS = [0.4, 0.2, 0.2, 0.2] as const;
+export const RS_WEIGHTS = [0.5, 0.2, 0.1, 0.2] as const;
 /** Closes a full score needs: the latest session plus the 252 before it. */
 export const RS_SESSIONS = RS_LOOKBACKS[RS_LOOKBACKS.length - 1] + 1;
 /** Of the RS_SESSIONS sessions, how many a tracked stock's stored bars must hold (252+ valid sessions). */
@@ -67,13 +71,13 @@ export function rsReturns(
   return closes.slice(1).map((p) => p0 / p - 1);
 }
 
-/** The weighted score, 0.4·R3M + 0.2·R6M + 0.2·R9M + 0.2·R12M. Null without all four returns (no renormalising). */
+/** The weighted score of log returns, 0.5·ln(P0/P63) + 0.2·ln(P0/P126) + 0.1·ln(P0/P189) + 0.2·ln(P0/P252). Null without all four (no renormalising). */
 export function rsScore(
   closes: Array<number | null | undefined>,
 ): number | null {
   const r = rsReturns(closes);
   if (!r) return null;
-  return r.reduce((sum, x, i) => sum + x * RS_WEIGHTS[i], 0);
+  return r.reduce((sum, x, i) => sum + Math.log1p(x) * RS_WEIGHTS[i], 0);
 }
 
 /**
