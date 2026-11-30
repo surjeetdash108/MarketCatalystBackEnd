@@ -1,6 +1,7 @@
 import { StockDetailsService } from "./stock-details.service";
 import { filedThirteenFQuarters } from "../vendors/fmp/fmp.service";
 import * as cikMap from "../common/sec-cik-map.util";
+import { etDate } from "../common/market-calendar.util";
 
 /** In-memory stand-in for the two Firestore calls the service makes. */
 function fakeFirestore(seed: Record<string, Record<string, unknown>> = {}) {
@@ -25,9 +26,11 @@ function fakeFirestore(seed: Record<string, Record<string, unknown>> = {}) {
   };
 }
 
-const today = new Date().toISOString().slice(0, 10);
+// New York dates: the service drops trades dated after today's ET date, so a
+// UTC "today" read as tomorrow from 00:00 to 05:00 UTC and failed CI then.
+const today = etDate();
 const yearsAgo = (n: number) => {
-  const d = new Date();
+  const d = new Date(`${today}T12:00:00Z`);
   d.setUTCFullYear(d.getUTCFullYear() - n);
   return d.toISOString().slice(0, 10);
 };
@@ -137,7 +140,7 @@ describe("StockDetailsService", () => {
   });
 
   describe("market-wide insider feed (FMP open-market buys/sells, US only)", () => {
-    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+    const daysAgo = (n: number) => new Date(Date.parse(`${today}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
     const row = (symbol: string, type: string, filed: string, traded: string, price: number | null = 25) => ({
       symbol, transactionType: type, filingDate: filed, transactionDate: traded,
       reportingCik: "1", reportingName: "Insider", typeOfOwner: "director",
