@@ -202,3 +202,9 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - Backend 312419d: worker `market-catalyst-backend-00346-bg8`, live `market-catalyst-live-00297-8rs`; premarket-job and history-backfill-job on `…@sha256:54242de20a7d6833a9e8442c213239369eb6f49350acacc3a791d791ddfe84a9`.
 - UI 9d1873a (hosting), also carries 2f47607 (pipeline Edit keeps spaces and symbols).
 - Rollback: worker 00345-4wn, live 00296-bz2, jobs `…@sha256:33a625bb1cff014c186adbc3557021dd2eb4a0822d15bf1c99a8dbbefa5aaffe`. Roll back the UI too, or submits without a header get a 400.
+
+## 2026-11-30 (afternoon ET) — RS score fitted to IBD (log returns, 50/20/10/20)
+
+- Backend db03a16: worker `market-catalyst-backend-00347-c96`, live `market-catalyst-live-00298-c9g`; premarket-job and history-backfill-job on `…@sha256:0764f33d3b8863fe5e1ba05d4becb165ec4776a422e6d03ed2947b9dd5e2c393`.
+- Re-ranked at 18:43 UTC (as of 2026-11-27): 4,726 ranked, 1,191 tracked rated. 32 IBD tickers: mean error 3.0, 27/32 within 5.
+- Rollback: worker 00346-bg8, live 00297-8rs, jobs `…@sha256:54242de20a7d6833a9e8442c213239369eb6f49350acacc3a791d791ddfe84a9`, then `POST /sync/rs-rating/run` to restore the old ratings.
