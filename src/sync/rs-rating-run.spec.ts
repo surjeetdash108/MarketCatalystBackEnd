@@ -55,7 +55,7 @@ function harness(
     TQQQ: "ETF",
     OLDCO: "CS",
   };
-  // 3,200 untracked market stocks: flat a year, then today at 50..114 (scores −0.50..+0.14).
+  // 3,200 untracked market stocks: flat a year, then today at 30..38 (log scores −1.20..−0.97).
   const market = Array.from({ length: 3200 }, (_, k) => `M${k}`);
   const barsFor = (t: string): Array<[string, number]> =>
     t === "NKE" && opts.nkeBars ? opts.nkeBars : (fx.bars[t] ?? []);
@@ -122,7 +122,7 @@ function harness(
       market
         .slice(0, n)
         .forEach((t, k) =>
-          rows.push({ T: t, c: i === 0 ? 50 + k / 50 : 100, v: 1000 }),
+          rows.push({ T: t, c: i === 0 ? 30 + k / 400 : 100, v: 1000 }),
         );
       return Promise.resolve(rows);
     }),
@@ -164,7 +164,7 @@ describe("RsRatingJob.run", () => {
       expect(d.rsScore).toBe(snap.entries[t][0]);
       expect(d.rsAsOf).toBe("2026-11-27");
     }
-    // MU (+0.30) beats every synthetic stock (best is +0.14); ALMS (−0.72) is the floor.
+    // MU (−0.01) beats every synthetic stock (best is −0.97); ALMS (−1.40) is the floor.
     expect(doc("companies/MU")?.rsRating).toBe(99);
     expect(doc("companies/ALMS")?.rsRating).toBe(1);
     // Untracked market stocks get no company doc.

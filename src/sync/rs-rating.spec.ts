@@ -72,14 +72,14 @@ describe("RS anchors", () => {
   });
 });
 
-describe("RS score: cumulative returns from the latest close, 40/20/20/20", () => {
-  // Expected values computed independently from the fixture closes.
+describe("RS score: log returns from the latest close, 50/20/10/20", () => {
+  // Expected values computed independently (Python, math.log) from the fixture closes.
   const expected: Record<string, { r: number[]; score: number }> = {
-    ALMS: { r: [-0.798034, -0.790741, -0.84776, -0.383356], score: -0.723585 },
-    INTC: { r: [-0.358444, -0.499477, 0.258496, 0.602009], score: -0.071172 },
-    MU: { r: [-0.306488, -0.333728, 0.568858, 1.881352], score: 0.300701 },
-    NKE: { r: [-0.057576, -0.192732, -0.399807, -0.413945], score: -0.224327 },
-    HOOD: { r: [-0.348552, -0.279745, -0.104548, -0.412304], score: -0.29874 },
+    ALMS: { r: [-0.798034, -0.790741, -0.84776, -0.383356], score: -1.397587 },
+    INTC: { r: [-0.358444, -0.499477, 0.258496, 0.602009], score: -0.243106 },
+    MU: { r: [-0.306488, -0.333728, 0.568858, 1.881352], score: -0.007518 },
+    NKE: { r: [-0.057576, -0.192732, -0.399807, -0.413945], score: -0.230388 },
+    HOOD: { r: [-0.348552, -0.279745, -0.104548, -0.412304], score: -0.397261 },
   };
   for (const [t, e] of Object.entries(expected)) {
     it(`${t}: R3M/R6M/R9M/R12M and the weighted score from real closes`, () => {
@@ -90,16 +90,22 @@ describe("RS score: cumulative returns from the latest close, 40/20/20/20", () =
   }
   it("ALMS: an 80% collapse this quarter scores near the bottom however strong it was a year ago", () => {
     // The old back-to-back-quarter formula scored ALMS +0.208 (rated 95) off its +287% quarter a year ago.
-    expect(rsScore(fx.snapshot.ALMS)).toBeLessThan(-0.7);
+    expect(rsScore(fx.snapshot.ALMS)).toBeLessThan(-1);
   });
-  it("weights: 0.4·R3M + 0.2·R6M + 0.2·R9M + 0.2·R12M", () => {
+  it("weights: 0.5·ln(P0/P63) + 0.2·ln(P0/P126) + 0.1·ln(P0/P189) + 0.2·ln(P0/P252)", () => {
     // p0 = 120 against 100 / 80 / 150 / 60: +20%, +50%, −20%, +100%.
     const r = rsReturns([120, 100, 80, 150, 60]);
     [0.2, 0.5, -0.2, 1].forEach((x, i) => expect(r[i]).toBeCloseTo(x, 10));
     expect(rsScore([120, 100, 80, 150, 60])).toBeCloseTo(
-      0.4 * 0.2 + 0.2 * 0.5 + 0.2 * -0.2 + 0.2 * 1,
+      0.5 * Math.log(1.2) + 0.2 * Math.log(1.5) + 0.1 * Math.log(0.8) + 0.2 * Math.log(2),
       10,
     );
+    expect(rsScore([120, 100, 80, 150, 60])).toBeCloseTo(0.288569, 5);
+  });
+  it("log returns: a big old rally no longer outweighs a recent collapse (MU, 27 Nov 2026)", () => {
+    // Plain returns: 0.4(−30.6%) + 0.2(−33.4% + 56.9% + 188.1%) = +0.30, near the top of the market.
+    // Log returns shrink the +188% year to +1.06, so the score is about flat: IBD rated MU 55.
+    expect(rsScore(fx.snapshot.MU)).toBeCloseTo(-0.0075, 4);
   });
   it("positive and negative: a steady riser scores above zero, a steady faller below", () => {
     expect(rsScore([200, 180, 160, 140, 120])).toBeGreaterThan(0);
@@ -300,9 +306,9 @@ describe("full-market ranking (rankRsMarket)", () => {
     expect(scores.size).toBe(100);
     expect(ratings.get("ALMS")).toBe(1);
     // MU (+0.30) beats every synthetic stock up to p0 = 107; INTC (−0.07) sits mid-pack.
-    expect(ratings.get("MU")).toBeGreaterThan(ratings.get("INTC"));
-    expect(ratings.get("INTC")).toBeGreaterThan(ratings.get("NKE"));
-    expect(ratings.get("NKE")).toBeGreaterThan(ratings.get("HOOD"));
+    expect(ratings.get("MU")).toBeGreaterThan(ratings.get("NKE"));
+    expect(ratings.get("NKE")).toBeGreaterThan(ratings.get("INTC"));
+    expect(ratings.get("INTC")).toBeGreaterThan(ratings.get("HOOD"));
     expect(Math.max(...ratings.values())).toBe(99);
   });
   it("a tracked stock failing the full check is left out of the distribution, not rated from the snapshot", () => {
