@@ -181,7 +181,7 @@ export class PolygonService {
 
   async getGroupedDaily(date: string): Promise<PolygonAggBar[]> {
     const res = await fetchJson<{ results?: PolygonAggBar[] }>(
-      `${this.baseUrl}/v2/aggs/grouped/locale/us/market/stocks/${date}?apiKey=${this.apiKey}`,
+      `${this.baseUrl}/v2/aggs/grouped/locale/us/market/stocks/${date}?adjusted=true&apiKey=${this.apiKey}`,
     );
     return res.results ?? [];
   }
