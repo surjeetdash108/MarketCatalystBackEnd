@@ -196,3 +196,9 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - Formula: 0.4·R3M + 0.2·R6M + 0.2·R9M + 0.2·R12M, each from the latest completed close back 63/126/189/252 sessions (was back-to-back quarters); percentile across every active US CS + ADRC stock (was the ~1,300 tracked companies). 252+ sessions required; no renormalised weights.
 - Data: `rs-rating` run once by hand at 2026-11-30 01:23 UTC (as of 2026-11-25): 4,684 market stocks ranked, 1,192 tracked companies rated (was 1,274); 83 lost a rating (mostly listed < 1 year; APH, CMCSA, FDX and 4 others because their stored bars disagree with Polygon's adjusted closes). New fields `companies.rsAsOf` and doc `rs_market/latest`. No migration.
 - Roll back: `gcloud run services update-traffic market-catalyst-backend --to-revisions=market-catalyst-backend-00344-zzs=100` and `… market-catalyst-live --to-revisions=market-catalyst-live-00295-k2v=100`; jobs `--image …@sha256:5df7ba1b99eeb649cfbd1c9c01485d00f9c73467d40adc5297a538587c2ac746`; then `POST /sync/rs-rating/run` on the worker (or wait for premarket) to rewrite every rating with the old formula. `rs_market/latest` and `rsAsOf` are harmless to leave.
+
+## 2026-11-30 — Content pipeline: Pulse / Live Feed header optional
+
+- Backend 312419d: worker `market-catalyst-backend-00346-bg8`, live `market-catalyst-live-00297-8rs`; premarket-job and history-backfill-job on `…@sha256:54242de20a7d6833a9e8442c213239369eb6f49350acacc3a791d791ddfe84a9`.
+- UI 9d1873a (hosting), also carries 2f47607 (pipeline Edit keeps spaces and symbols).
+- Rollback: worker 00345-4wn, live 00296-bz2, jobs `…@sha256:33a625bb1cff014c186adbc3557021dd2eb4a0822d15bf1c99a8dbbefa5aaffe`. Roll back the UI too, or submits without a header get a 400.
