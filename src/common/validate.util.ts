@@ -33,7 +33,16 @@ export function nonNegIntOrNull(n: unknown): number | null {
  *
  * The fresh figure wins whenever price and share count are both known; the
  * stored value is the fallback when they are not, else null.
+ *
+ * One exception: a fresh figure more than MAX_FRESH_OVER_STORED times the vendor's
+ * own cap is not believed. That is not staleness (the vendor figure lags by days,
+ * not by orders of magnitude); it is a share count that does not belong to the
+ * quoted price, e.g. a count for a company's other share class. BRK.A at about
+ * $865k a share times a Class B-sized count is ~$1,800T against a real $1.2T, and
+ * it made the heatmap's Finance sector swallow the whole map.
  */
+export const MAX_FRESH_OVER_STORED = 5;
+
 export function reconcileMarketCap(
   storedMarketCap: unknown,
   price: unknown,
@@ -57,5 +66,6 @@ export function reconcileMarketCap(
   // The current-price figure whenever it can be computed: keeping the stored
   // value "within 3×" kept ordinary staleness too (BGS $165M / EPM $155M / PNRG
   // $334M against $170.7M / $157.9M / $341.4M at the day's close, E2E Oct 23).
+  if (fresh != null && mc != null && fresh > mc * MAX_FRESH_OVER_STORED) return mc;
   return fresh ?? mc;
 }
