@@ -155,6 +155,27 @@ describe("ContentPipelineService", () => {
     expect(queue.wake).toHaveBeenCalledTimes(1);
   });
 
+  it("posts Pulse and Live Feed without a header, named by the body's first line", async () => {
+    const { svc, fs, pulse } = setup();
+    const { items } = await svc.submit(
+      {
+        pulse: { body: "**AMD** jumps on the OpenAI deal.\nMore later." },
+        feed: { body: "Chips rally into the close\n* Leaders: NVDA, AMD" },
+      },
+      "admin@marketcatalyst.ai",
+    );
+    expect(items.map((i) => [i.kind, i.status, i.title])).toEqual([
+      ["pulse", "posted", "AMD jumps on the OpenAI deal."],
+      ["feed", "posted", "Chips rally into the close"],
+    ]);
+    expect(pulse.create).toHaveBeenCalledWith({
+      text: "**AMD** jumps on the OpenAI deal.\nMore later.",
+      ticker: "",
+    });
+    const feedPost = [...fs.data.get("live_feed_posts").values()][0];
+    expect(feedPost).toMatchObject({ header: "", summary: "Chips rally into the close" });
+  });
+
   it("writes a queued item into a draft and waits for review, then approval publishes it", async () => {
     const { svc, blogs } = setup();
     const { items } = await svc.submit(blogBody, "admin");

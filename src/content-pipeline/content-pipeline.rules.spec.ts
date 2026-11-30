@@ -42,13 +42,23 @@ describe("content pipeline rules", () => {
     ).toThrow(/Section must be one of/);
   });
 
-  it("requires notes, header and body", () => {
+  it("requires notes and body, not a header", () => {
     expect(() =>
       cleanSubmission({ blog: { section: "News", notes: " " } }),
     ).toThrow(/Notes/);
     expect(() => cleanSubmission({ feed: { header: "h" } })).toThrow(
       /Live Feed body/,
     );
+    expect(() => cleanSubmission({ pulse: { header: "h", body: " " } })).toThrow(
+      /Pulse body/,
+    );
+    const noHeader = cleanSubmission({
+      pulse: { body: "Just the body." },
+      feed: { header: "  ", body: "Summary\n* A: b" },
+    });
+    expect(noHeader.pulse).toEqual({ header: "", body: "Just the body.", ticker: null });
+    expect(noHeader.feed?.header).toBe("");
+    expect(pulseText("", "Just the body.")).toBe("Just the body.");
   });
 
   it("puts no length limit on header, body or notes", () => {

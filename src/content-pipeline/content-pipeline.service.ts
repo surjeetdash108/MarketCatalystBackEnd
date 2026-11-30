@@ -112,7 +112,16 @@ function whereOf(d: ItemDoc): string {
 }
 
 function titleOf(d: ItemDoc): string {
-  if (d.kind !== "blog") return d.header ?? "";
+  if (d.kind !== "blog") {
+    if (d.header) return d.header;
+    // The header is optional: name the item by the body's first line.
+    const line =
+      (d.body ?? "")
+        .split("\n")
+        .map((l) => l.replace(/[*_#>`]/g, "").replace(/^[\s•-]+/, "").trim())
+        .find(Boolean) ?? "";
+    return line.length > 120 ? `${line.slice(0, 117)}…` : line;
+  }
   if (d.article?.title) return d.article.title;
   if (d.headline) return d.headline;
   const first =
