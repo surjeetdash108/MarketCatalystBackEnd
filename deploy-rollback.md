@@ -208,3 +208,9 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - Backend db03a16: worker `market-catalyst-backend-00347-c96`, live `market-catalyst-live-00298-c9g`; premarket-job and history-backfill-job on `…@sha256:0764f33d3b8863fe5e1ba05d4becb165ec4776a422e6d03ed2947b9dd5e2c393`.
 - Re-ranked at 18:43 UTC (as of 2026-11-27): 4,726 ranked, 1,191 tracked rated. 32 IBD tickers: mean error 3.0, 27/32 within 5.
 - Rollback: worker 00346-bg8, live 00297-8rs, jobs `…@sha256:54242de20a7d6833a9e8442c213239369eb6f49350acacc3a791d791ddfe84a9`, then `POST /sync/rs-rating/run` to restore the old ratings.
+
+## 2026-12-01 — Free-access email lists Alpha Signals and Strategy Lab; UI copy and What Matters Now
+
+- Backend 16e830b: worker `market-catalyst-backend-00349-zcf`, live `market-catalyst-live-00300-kz6`; premarket-job and history-backfill-job on `…@sha256:963155c155231ff05983b916c8dc8f6de1977ed1608fbe59cf2c251e2cdc46cc`.
+- UI c748114 (hosting): trial banner trimmed, Settings plan/recap wording, "Schedule & Share Recap", collapsible What Matters Now, no chips on the Market Direction slide.
+- Rollback: worker market-catalyst-backend-00348-rkg, live market-catalyst-live-00299-jg5 (jobs: the previous worker image); UI: redeploy the build before c748114.
