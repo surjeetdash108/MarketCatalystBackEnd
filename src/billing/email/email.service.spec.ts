@@ -148,13 +148,17 @@ describe("EmailService", () => {
     });
     const msg = sender.outbox[0];
     expect(msg.subject).toBe("Your free MarketCatalyst access has started");
-    expect(msg.text).toContain("Market Catalyst, Stock Intelligence and Money Flow");
+    // The free week opens every feature group, Alpha Signals and Strategy Lab included.
+    expect(msg.text).toContain("Market Catalyst, Stock Intelligence, Money Flow, Alpha Signals and Strategy Lab");
     expect(msg.text).toContain("24 November 2026 (4 days left)");
     expect(msg.text).toContain("No card, no automatic charge");
     for (const part of [msg.subject, msg.text, msg.html]) {
       expect(part).not.toMatch(/Starter trial|\$39\/mo|next 7 days/);
     }
     expect(msg.html).toContain("Money Flow: where institutional money is moving");
+    expect(msg.html).toContain("Alpha Signals: intraday and swing setups");
+    expect(msg.html).toContain("Strategy Lab: backtest any strategy");
+    expect(msg.html).toContain("Money Flow, Alpha Signals and Strategy Lab until");
   });
 
   it("Trial ending / ended no longer call the free intro a Starter trial", async () => {

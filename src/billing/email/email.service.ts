@@ -547,8 +547,8 @@ export class EmailService {
   }
 
   /**
-   * The free week began (new-account intro: Market Catalyst, Stock Intelligence
-   * and Money Flow, no plan, no card, no automatic charge). Shows the real end
+   * The free week began (new-account intro: every feature group, Alpha Signals
+   * and Strategy Lab included; no plan, no card, no automatic charge). Shows the real end
    * date and the calendar days left, today included.
    */
   trialStarted(to: string, p: { trialEndsAt: string; now?: number }) {
@@ -561,7 +561,7 @@ export class EmailService {
       "trial-started",
       { trialEnd: shortDate(p.trialEndsAt), daysLeft },
       [
-        `You have free access to Market Catalyst, Stock Intelligence and Money Flow until ${longDate(p.trialEndsAt)} (${daysLeft}). No card, no automatic charge.`,
+        `You have free access to Market Catalyst, Stock Intelligence, Money Flow, Alpha Signals and Strategy Lab until ${longDate(p.trialEndsAt)} (${daysLeft}). No card, no automatic charge.`,
       ],
     );
   }
