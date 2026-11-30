@@ -192,9 +192,10 @@ function isSaneBar(
 const BACKFILL_DAYS = 365 * 5;
 
 /**
- * Below this many stored bars a ticker cannot be scored by rs-rating (which
- * needs ≥65) or the technical-indicators job. Used to detect tickers stranded
- * by the old deep-fill bug — see the self-heal guard in run().
+ * Below this many stored bars a ticker cannot be analysed by the
+ * technical-indicators job (rs-rating needs a full year — 252+ sessions — see
+ * rs-calc.ts). Used to detect tickers stranded by the old deep-fill bug — see
+ * the self-heal guard in run().
  */
 const MIN_HEALTHY_BARS = 65;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

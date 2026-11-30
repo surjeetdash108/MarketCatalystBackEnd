@@ -59,7 +59,8 @@ import {
   officialBarsFor,
   type IndicatorBar,
 } from "../sync/technical-indicators.job";
-import { computeRsScore, rsEligibleType, rsPercentile } from "../sync/rs-rating.job";
+import { rsEligibleType, validateTrackedHistory, type RsMarketSnapshot } from "../sync/rs-calc";
+import { loadRsMarketSnapshot } from "../sync/rs-market-snapshot";
 import {
   computeTechComponents,
   techRatingFromComponents,
@@ -461,10 +462,8 @@ export class OnDemandService implements OnModuleDestroy {
   >();
   /** FMP quarterly analyst estimates per ticker; 12h. */
   private readonly memQuarterlyEstimates = new Map<string, { data: QuarterlyEstimate[]; at: number }>();
-  /** Universe raw RS scores (nightly job) for ranking peers on demand; 1h. */
-  private rsDistribution: { scores: Map<string, number>; at: number } | null = null;
-  /** On-demand RS rating per `ticker|last completed ET session`. */
-  private readonly memRsRating = new Map<string, { rating: number | null; at: number }>();
+  /** The nightly full-market RS result (rs_market/latest); 1h. */
+  private rsMarket: { snap: RsMarketSnapshot | null; at: number } | null = null;
   /** Close 30 calendar days back per `ticker|ET date` (peers' monthly change). */
   private readonly memMonthBase = new Map<string, { close: number | null; at: number }>();
   /** Last close of the PRIOR calendar year per `ticker|ET date` (peers' YTD base). */
@@ -1154,35 +1153,46 @@ export class OnDemandService implements OnModuleDestroy {
         technicalsUpdatedAt: new Date().toISOString(),
       };
 
-      // Raw RS score + tech components (same windows the sweeps read), stored on
-      // the doc so future rankings can place other tickers against this one too.
-      const rsScore = computeRsScore(closes.slice(-260));
+      // Tech components (same window the sweep reads), stored on the doc so
+      // future rankings can place other tickers against this one too. RS is
+      // NOT scored here: the nightly full-market run is the only scorer, and
+      // this path only reads its result (rsFromMarket), so opening a page can
+      // never overwrite a nightly score with a different one.
       const techComp = computeTechComponents(closes.slice(-130));
-      if (rsScore != null) result.rsScore = rsScore;
       if (techComp) {
         result.techMomentum = techComp.momentum;
         result.techTrend = techComp.trend;
         result.techRsi = techComp.rsi;
       }
 
-      // For a brand-new ticker (no cron rating yet) rank it against the stored
-      // universe distribution so RS / tech rating show on the FIRST view. Skipped
-      // for tickers that already carry a cron rating — the sweep's universe-wide
-      // rank is authoritative — and while the distribution is too thin to trust.
-      if (rank && (rsScore != null || techComp)) {
+      // For a brand-new ticker (no cron rating yet) fill RS / tech rating on the
+      // FIRST view. Skipped for tickers that already carry a cron rating — the
+      // sweep's rank is authoritative — and for tech while its distribution is
+      // too thin to trust.
+      if (rank) {
+        // RS: the nightly full-market rating, gated by the same full history
+        // check the nightly run gives every tracked ticker (this one is about
+        // to become tracked). Only completed sessions count.
+        const rs = await this.rsFromMarket(
+          ticker,
+          bars
+            .filter((b) => isSessionEnded(String(b.barDate)))
+            .map((b) => ({ date: String(b.barDate), close: Number(b.close) })),
+        ).catch(() => null);
+        if (rs) Object.assign(result, rs);
+      }
+      if (rank && techComp) {
         try {
           const dist = await this.firebase.firestore
             .collection("companies")
-            .select("rsScore", "techMomentum", "techTrend", "techRsi", "delisted")
+            .select("techMomentum", "techTrend", "techRsi", "delisted")
             .get();
-          const rsScores: number[] = [];
           const techComps: TechComponents[] = [];
           for (const d of dist.docs) {
             if (d.id === ticker) continue;
             const x = d.data();
             // A soft-deleted doc's scores are frozen at its last trading day.
             if (x.delisted === true) continue;
-            if (typeof x.rsScore === "number") rsScores.push(x.rsScore);
             if (
               typeof x.techMomentum === "number" &&
               typeof x.techTrend === "number" &&
@@ -1194,10 +1204,6 @@ export class OnDemandService implements OnModuleDestroy {
                 rsi: x.techRsi,
               });
             }
-          }
-          if (rsScore != null && rsScores.length >= MIN_RANK_DISTRIBUTION && (await this.rsTypeOk(ticker))) {
-            result.rsRating = rsPercentile(rsScore, rsScores);
-            result.rsRatingUpdatedAt = new Date().toISOString();
           }
           if (techComp && techComps.length >= MIN_RANK_DISTRIBUTION) {
             result.techRating = techRatingFromComponents(techComp, techComps);
@@ -1239,6 +1245,34 @@ export class OnDemandService implements OnModuleDestroy {
       );
       return {};
     }
+  }
+
+  /** The nightly full-market RS result, cached for an hour (it changes once a day). */
+  private async rsMarketSnapshot(): Promise<RsMarketSnapshot | null> {
+    const now = Date.now();
+    if (!this.rsMarket || now - this.rsMarket.at > 3_600_000) {
+      const snap = await loadRsMarketSnapshot(this.firebase.firestore).catch(() => this.rsMarket?.snap ?? null);
+      this.rsMarket = { snap, at: now };
+    }
+    return this.rsMarket.snap;
+  }
+
+  /**
+   * First-view RS for a ticker with no rating yet: its entry in the nightly
+   * full-market result, accepted only if its own completed daily bars pass the
+   * full history check the nightly run applies to tracked tickers. The score
+   * written is the nightly score itself, never one computed here.
+   */
+  private async rsFromMarket(
+    ticker: string,
+    bars: Array<{ date: string; close: number }>,
+  ): Promise<Record<string, unknown> | null> {
+    const snap = await this.rsMarketSnapshot();
+    const entry = snap?.entries[ticker];
+    if (!snap || !entry || !(await this.rsTypeOk(ticker))) return null;
+    const check = validateTrackedHistory(bars, { dates: snap.anchors, sessions: snap.sessions }, entry.slice(2));
+    if (check) return null;
+    return { rsRating: entry[1], rsScore: entry[0], rsAsOf: snap.asOf, rsRatingUpdatedAt: snap.computedAt };
   }
 
   private readonly rsTypeCache = new Map<string, boolean>();
@@ -2063,60 +2097,17 @@ export class OnDemandService implements OnModuleDestroy {
   }
 
   /**
-   * RS rating for peers that have none stored (outside the tracked universe),
-   * computed EXACTLY like the nightly rs-rating job: computeRsScore over the
-   * last 260 completed daily closes (weighted trailing quarterly returns,
-   * 40/20/20/20; needs 65+ sessions), then rsPercentile against the universe's
-   * stored raw scores. Too little history (a recent IPO) stays null.
+   * RS rating for peers that have none stored (outside the tracked list): read
+   * straight from the nightly full-market result, which ranks every US common
+   * stock and ADR on the same snapshot. No vendor call and no second formula —
+   * a stock the nightly run left unrated (short or suspicious history) stays null.
    */
   private async withRsRating<T extends { ticker: string; rsRating: number | null }>(rows: T[]): Promise<T[]> {
-    const need = rows.filter((r) => r.rsRating == null);
-    if (need.length === 0) return rows;
-    const etIso = (ms: number) =>
-      new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(ms));
-    const now = Date.now();
-    // Completed sessions only, like the nightly sweep's stored bars.
-    const to = etIso(now - 86_400_000);
-    const from = etIso(now - 400 * 86_400_000);
-
-    if (!this.rsDistribution || now - this.rsDistribution.at > 3_600_000) {
-      const dist = await this.firebase.firestore
-        .collection("companies")
-        .select("rsScore", "delisted")
-        .get()
-        .catch(() => null);
-      if (dist) {
-        const scores = new Map<string, number>();
-        for (const d of dist.docs) {
-          const x = d.data();
-          if (x.delisted !== true && typeof x.rsScore === "number") scores.set(d.id, x.rsScore);
-        }
-        this.rsDistribution = { scores, at: now };
-      }
-    }
-    const dist = this.rsDistribution?.scores;
-    if (!dist || dist.size < 20) return rows; // too thin to rank (same floor as the first-view path)
-
-    for (let i = 0; i < need.length; i += 5) {
-      await Promise.all(
-        need.slice(i, i + 5).map(async (r) => {
-          const key = `${r.ticker}|${to}`;
-          let hit = this.memRsRating.get(key);
-          if (!hit) {
-            const bars = await this.polygon.getAggsRange(r.ticker, from, to).catch(() => [] as PolygonAggBar[]);
-            const closes = bars
-              .filter((b) => b.c != null && b.c > 0)
-              .sort((a, b) => a.t - b.t)
-              .map((b) => b.c as number)
-              .slice(-260);
-            const score = (await this.rsTypeOk(r.ticker)) ? computeRsScore(closes) : null;
-            const others = [...dist].filter(([t]) => t !== r.ticker).map(([, v]) => v);
-            hit = { rating: score == null ? null : rsPercentile(score, others), at: now };
-            this.memRsRating.set(key, hit);
-          }
-          r.rsRating = hit.rating;
-        }),
-      );
+    if (!rows.some((r) => r.rsRating == null)) return rows;
+    const snap = await this.rsMarketSnapshot();
+    if (!snap) return rows;
+    for (const r of rows) {
+      if (r.rsRating == null) r.rsRating = snap.entries[r.ticker]?.[1] ?? null;
     }
     return rows;
   }

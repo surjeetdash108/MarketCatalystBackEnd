@@ -7,125 +7,73 @@ import {
 import { SyncMetaService } from "../common/sync-meta.service";
 import { activeUniverse } from "../common/ticker-universe";
 import { SyncRegistry } from "../common/sync-registry.service";
-import { etDate } from "../common/market-calendar.util";
+import { PolygonService } from "../vendors/polygon/polygon.service";
+import {
+  rsAnchorSessions,
+  rsEligibleType,
+  rsRatings,
+  rsScore,
+  validateSnapshotOnly,
+  validateTrackedHistory,
+  type RsAnchors,
+  type RsMarketSnapshot,
+  type RsRejection,
+  type RsValidation,
+} from "./rs-calc";
+import {
+  RS_MARKET_COLLECTION,
+  RS_MARKET_DOC,
+  serializeRsMarketSnapshot,
+} from "./rs-market-snapshot";
+
+// The calculation lives in rs-calc.ts (shared with the on-demand paths).
+export { rsEligibleType, rsHistoryConsistent } from "./rs-calc";
 
 const JOB_NAME = "rs-rating";
-/** A year of sessions plus room for gaps; computeRsScoreDated keeps only the last year. */
+/** The session calendar comes from SPY's stored bars (always synced; beta reads it too). */
+const CALENDAR_TICKER = "SPY";
+/** A year of sessions plus room; the window needs RS_SESSIONS (253). */
 const BARS_PER_TICKER = 300;
-const QUARTER_DAYS = 63;
-/** Two quarters of history: a score from one quarter isn't comparable with a full year's. */
-const MIN_BARS_REQUIRED = 2 * QUARTER_DAYS + 1;
-const QUARTER_WEIGHTS = [0.4, 0.2, 0.2, 0.2];
-const MIN_QUARTERS = 2;
-/** Calendar quarter for the dated score, and how far a bar may sit from its anchor date. */
-const QUARTER_CAL_DAYS = 91;
-const ANCHOR_SLACK_DAYS = 10;
-const DAY_MS = 86_400_000;
-/** A 2.5x+ move that reverts within this many sessions is a bad print, not a move. */
-const SPIKE_REVERT_SESSIONS = 10;
+/** A grouped-daily session thinner than this is an outage or a half-loaded day, not the market. */
+const MIN_SNAPSHOT_ROWS = 3000;
+/** Parallel stored-bar reads for the tracked list. */
+const READ_CONCURRENCY = 10;
 
-/** Polygon ticker types RS ranks: common stock and ADRs. Unknown (no reference row) passes. */
-export function rsEligibleType(type: string | null | undefined): boolean {
-  if (!type) return true;
-  return type === "CS" || type === "ADRC";
-}
+/** One session's close per ticker, from Polygon grouped daily (split-adjusted as of today). */
+export type CloseSnapshot = Map<string, number>;
 
 /**
- * False when a close series can't be a single, consistently adjusted stock: a
- * one-day move beyond 4x either way (an unadjusted reverse split — LOBO, BRTX —
- * or a reused symbol joining another security's history — BNY $10.20 →
- * $138.98, SPCX), or a 2.5x+ spike that reverts within ten sessions (a bad
- * print — TJGC held 6.57, then 2.19 for six sessions, then 6.11). Such a history would rank 99 or 1 for
- * reasons that have nothing to do with relative strength.
+ * Score and rank the full market from the five anchor snapshots. Tracked
+ * tickers (bars stored) get the full history check; every other eligible stock
+ * the snapshot-only check. Anything that fails is left out of the distribution
+ * and gets no rating. Pure, so tests drive it with real closes.
  */
-export function rsHistoryConsistent(closes: number[]): boolean {
-  for (let i = 1; i < closes.length; i++) {
-    const prev = closes[i - 1];
-    const cur = closes[i];
-    if (!(prev > 0) || !(cur > 0)) return false;
-    const r = cur / prev;
-    if (r > 4 || r < 0.25) return false;
-    if (r > 2.5 || r < 0.4) {
-      for (let k = i + 1; k <= Math.min(i + SPIKE_REVERT_SESSIONS, closes.length - 1); k++) {
-        if (Math.abs(closes[k] / prev - 1) < 0.25) return false;
-      }
+export function rankRsMarket(input: {
+  snapshots: CloseSnapshot[];
+  eligible: Set<string>;
+  trackedBars: Map<string, Array<{ date: string; close: number }>>;
+  anchors: RsAnchors;
+}): {
+  scores: Map<string, number>;
+  ratings: Map<string, number>;
+  rejected: Map<string, RsRejection>;
+} {
+  const scores = new Map<string, number>();
+  const rejected = new Map<string, RsRejection>();
+  for (const ticker of input.eligible) {
+    const closes = input.snapshots.map((s) => s.get(ticker));
+    const bars = input.trackedBars.get(ticker);
+    const check: RsValidation = bars
+      ? validateTrackedHistory(bars, input.anchors, closes)
+      : validateSnapshotOnly(closes);
+    const score = check ? null : rsScore(closes);
+    if (score == null) {
+      rejected.set(ticker, check ?? "missing-price");
+      continue;
     }
+    scores.set(ticker, score);
   }
-  return true;
-}
-
-const weighted = (quarterlyReturns: number[]): number | null => {
-  if (quarterlyReturns.length < MIN_QUARTERS) return null;
-  const weights = QUARTER_WEIGHTS.slice(0, quarterlyReturns.length);
-  const weightSum = weights.reduce((a, b) => a + b, 0);
-  return quarterlyReturns.reduce((sum, r, i) => sum + r * weights[i], 0) / weightSum;
-};
-
-/**
- * Raw relative-strength score = weighted trailing quarterly returns (40/20/20/20)
- * over a gap-free close series (a fresh vendor fetch), quarters of 63 sessions.
- * Pure so the on-demand first-time company sync can score a brand-new ticker
- * from the same bars, then rank it against the stored universe scores with
- * rsPercentile below. Null with under two quarters of history or an
- * inconsistent series (rsHistoryConsistent). `closes` ascending by date.
- */
-export function computeRsScore(closes: number[]): number | null {
-  if (closes.length < MIN_BARS_REQUIRED || !rsHistoryConsistent(closes)) return null;
-  const quarterlyReturns: number[] = [];
-  for (let q = 0; q < 4; q++) {
-    const endIdx = closes.length - 1 - q * QUARTER_DAYS;
-    const startIdx = endIdx - QUARTER_DAYS;
-    if (startIdx < 0) break;
-    quarterlyReturns.push((closes[endIdx] - closes[startIdx]) / closes[startIdx]);
-  }
-  return weighted(quarterlyReturns);
-}
-
-/**
- * The same score from stored, dated daily bars, with calendar quarters (91 days
- * back from today) so missing sessions don't stretch the window: 260 stored bars
- * once spanned 2023–2026 for MF. Only the last year counts; each quarter's
- * close is the last bar on or before its anchor date (within 10 days), and the
- * newest bar must be recent. Null with under two quarters or an inconsistent
- * series.
- */
-export function computeRsScoreDated(bars: Array<{ date: string; close: number }>, today: string): number | null {
-  const end = Date.parse(`${today}T00:00:00Z`);
-  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  const yearAgo = iso(end - 4 * QUARTER_CAL_DAYS * DAY_MS - ANCHOR_SLACK_DAYS * DAY_MS);
-  const rows = bars
-    .filter((b) => b.date && b.date >= yearAgo && b.date <= today && Number.isFinite(b.close))
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  if (rows.length < 2 || !rsHistoryConsistent(rows.map((b) => b.close))) return null;
-  const closeAt = (anchorMs: number): number | null => {
-    const anchor = iso(anchorMs);
-    const floor = iso(anchorMs - ANCHOR_SLACK_DAYS * DAY_MS);
-    for (let i = rows.length - 1; i >= 0; i--) {
-      if (rows[i].date <= anchor) return rows[i].date >= floor ? rows[i].close : null;
-    }
-    return null;
-  };
-  const points: number[] = [];
-  for (let q = 0; q <= 4; q++) {
-    const c = closeAt(end - q * QUARTER_CAL_DAYS * DAY_MS);
-    if (c == null) break;
-    points.push(c);
-  }
-  const quarterlyReturns: number[] = [];
-  for (let q = 0; q + 1 < points.length; q++) quarterlyReturns.push(points[q] / points[q + 1] - 1);
-  return weighted(quarterlyReturns);
-}
-
-/**
- * Percentile (1–99) of one `score` within the universe's stored raw scores,
- * matching run()'s ranking formula (rank i of n, mapped 1..99). The score is
- * treated as inserted into the distribution, so it needs no prior membership.
- */
-export function rsPercentile(score: number, universeScores: number[]): number {
-  const n = universeScores.length + 1;
-  if (n === 1) return 99;
-  const i = universeScores.filter((s) => s < score).length;
-  return Math.round(1 + (i / (n - 1)) * 98);
+  return { scores, ratings: rsRatings(scores), rejected };
 }
 
 @Injectable()
@@ -136,11 +84,13 @@ export class RsRatingJob implements OnModuleInit {
     private readonly firebase: FirebaseAdminService,
     private readonly meta: SyncMetaService,
     private readonly registry: SyncRegistry,
+    private readonly polygon: PolygonService,
   ) {}
 
   onModuleInit() {
     this.registry.register(JOB_NAME, () => this.run(), {
-      collections: ["companies"],
+      // Literal names: the ops registry (and registry-drift.spec) read them as text.
+      collections: ["companies", "rs_market"],
       cronExpression: "0 4 * * *",
       timeZone: "America/New_York",
     });
@@ -150,109 +100,195 @@ export class RsRatingJob implements OnModuleInit {
     await this.registry.get(JOB_NAME)();
   }
 
-  private async computeScore(ticker: string, today: string) {
+  private async storedBars(ticker: string, limit = BARS_PER_TICKER) {
     const snap = await this.firebase.firestore
       .collection("ohlcv_bars")
       .where("ticker", "==", ticker)
       .orderBy("barDate", "desc")
-      .limit(BARS_PER_TICKER)
+      .limit(limit)
+      .select("barDate", "close")
       .get();
-    const bars = snap.docs.map((d) => {
+    return snap.docs.map((d) => {
       const x = d.data();
       return { date: String(x.barDate ?? ""), close: Number(x.close) };
     });
-    return computeRsScoreDated(bars, today);
   }
 
-  /** Polygon ticker type per symbol (tickers/{T}.type); missing when there is no reference row. */
-  private async tickerTypes(tickers: string[]): Promise<Map<string, string | null>> {
+  /** CS + ADRC tickers in the reference table that aren't marked inactive. */
+  private async marketEligible(): Promise<Set<string>> {
+    const snap = await this.firebase.firestore
+      .collection("tickers")
+      .where("type", "in", ["CS", "ADRC"])
+      .select("active")
+      .get();
+    const out = new Set<string>();
+    for (const d of snap.docs) if (d.data().active !== false) out.add(d.id);
+    return out;
+  }
+
+  /** Polygon ticker type per tracked symbol (tickers/{T}.type); null when there is no reference row. */
+  private async tickerTypes(
+    tickers: string[],
+  ): Promise<Map<string, string | null>> {
     const db = this.firebase.firestore;
     const out = new Map<string, string | null>();
     for (let i = 0; i < tickers.length; i += 300) {
       const chunk = tickers.slice(i, i + 300);
-      const snaps = await db.getAll(...chunk.map((t) => db.collection("tickers").doc(t)));
+      const snaps = await db.getAll(
+        ...chunk.map((t) => db.collection("tickers").doc(t)),
+      );
       snaps.forEach((snap, j) => {
-        const type = snap.exists ? snap.data()?.type : null;
+        const type: unknown = snap.exists ? snap.data()?.type : null;
         out.set(chunk[j], typeof type === "string" ? type : null);
       });
     }
     return out;
   }
 
+  private async snapshot(date: string): Promise<CloseSnapshot> {
+    const rows = await this.polygon.getGroupedDaily(date);
+    if (rows.length < MIN_SNAPSHOT_ROWS) {
+      throw new Error(
+        `grouped daily for ${date} returned ${rows.length} rows (need ${MIN_SNAPSHOT_ROWS})`,
+      );
+    }
+    const out: CloseSnapshot = new Map();
+    for (const r of rows) {
+      if (r.T && Number.isFinite(r.c) && r.c > 0 && (r.v ?? 0) > 0)
+        out.set(r.T, r.c);
+    }
+    return out;
+  }
+
   async run() {
     try {
-      const universe = await activeUniverse(this.firebase.firestore);
-      if (universe.length === 0) {
-        await this.meta.record(JOB_NAME, { ok: true, count: 0 });
-        return { count: 0, note: "no active tickers yet" };
-      }
-      const raw = [];
-      let skipped = 0;
-      const today = etDate();
-      // Rank stocks against stocks: leveraged/inverse ETFs, funds, preferreds
-      // and units crowded both ends of the scale (CBRZ 2X short at 99).
-      const types = await this.tickerTypes(universe).catch(() => new Map<string, string | null>());
-      for (const ticker of universe) {
-        if (!rsEligibleType(types.get(ticker))) {
-          skipped++;
-          continue;
-        }
-        try {
-          const score = await this.computeScore(ticker, today);
-          if (score == null) {
-            skipped++;
-            continue;
-          }
-          raw.push({ ticker, score });
-        } catch (err) {
-          this.logger.error(
-            `Failed computing RS score for ${ticker}: ${err.message}`,
-          );
-          skipped++;
-        }
-      }
-      if (raw.length === 0) {
-        this.logger.warn(
-          `No tickers had enough ohlcv_bars history to score (${skipped}/${universe.length} skipped) — has stock-history.job.ts run yet?`,
+      const db = this.firebase.firestore;
+      const calendar = (await this.storedBars(CALENDAR_TICKER)).map(
+        (b) => b.date,
+      );
+      const anchors = rsAnchorSessions(calendar);
+      if (!anchors)
+        throw new Error(
+          `${CALENDAR_TICKER} has ${calendar.length} stored sessions; RS needs a year`,
         );
-        await this.meta.record(JOB_NAME, { ok: true, count: 0 });
-        return { scored: 0, skipped };
+
+      // Five vendor calls price the whole market on the same sessions.
+      const snapshots: CloseSnapshot[] = [];
+      for (const d of anchors.dates) snapshots.push(await this.snapshot(d));
+
+      const universe = await activeUniverse(db);
+      const types = await this.tickerTypes(universe);
+      const tracked = universe.filter((t) => rsEligibleType(types.get(t)));
+      // A tracked ticker with no reference row still ranks (unknown type passes).
+      const eligible = await this.marketEligible();
+      for (const t of tracked) eligible.add(t);
+
+      const trackedBars = new Map<
+        string,
+        Array<{ date: string; close: number }>
+      >();
+      for (let i = 0; i < tracked.length; i += READ_CONCURRENCY) {
+        await Promise.all(
+          tracked.slice(i, i + READ_CONCURRENCY).map(async (t) => {
+            try {
+              trackedBars.set(t, await this.storedBars(t));
+            } catch (err) {
+              // No bars read = no full check possible: leave it unrated, don't fall back to snapshot-only.
+              this.logger.error(
+                `RS: reading bars for ${t} failed: ${(err as Error).message}`,
+              );
+              trackedBars.set(t, []);
+            }
+          }),
+        );
       }
-      raw.sort((a, b) => a.score - b.score);
-      const n = raw.length;
-      const writes: PendingWrite[] = [];
-      const col = this.firebase.firestore.collection("companies");
-      raw.forEach((r, i) => {
-        const percentile = n === 1 ? 99 : Math.round(1 + (i / (n - 1)) * 98);
+
+      const { scores, ratings, rejected } = rankRsMarket({
+        snapshots,
+        eligible,
+        trackedBars,
+        anchors,
+      });
+      if (scores.size < MIN_SNAPSHOT_ROWS / 2) {
+        throw new Error(
+          `only ${scores.size} stocks scored; refusing to publish a thin distribution`,
+        );
+      }
+
+      const now = new Date().toISOString();
+      const entries: RsMarketSnapshot["entries"] = {};
+      for (const [t, s] of scores) {
+        entries[t] = [s, ratings.get(t), ...snapshots.map((m) => m.get(t))];
+      }
+
+      const col = db.collection("companies");
+      const writes: PendingWrite[] = [
+        {
+          ref: db.collection(RS_MARKET_COLLECTION).doc(RS_MARKET_DOC),
+          data: serializeRsMarketSnapshot({
+            asOf: anchors.asOf,
+            anchors: anchors.dates,
+            sessions: anchors.sessions,
+            computedAt: now,
+            entries,
+          }),
+        },
+      ];
+      let trackedRated = 0;
+      for (const t of universe) {
+        const rating = ratings.get(t);
+        if (rating == null) continue;
+        trackedRated++;
         writes.push({
-          ref: col.doc(r.ticker),
+          ref: col.doc(t),
           data: {
-            rsRating: percentile,
-            // Raw score stored so the on-demand first-time company sync can rank
-            // a brand-new ticker against this distribution (see rsPercentile /
-            // ondemand.service) instead of waiting for this nightly sweep.
-            rsScore: r.score,
-            rsRatingUpdatedAt: new Date().toISOString(),
+            rsRating: rating,
+            rsScore: scores.get(t),
+            rsAsOf: anchors.asOf,
+            rsRatingUpdatedAt: now,
           },
         });
-      });
-      // A rating nobody refreshes is wrong by tomorrow: clear it on every doc
-      // this run didn't score (ineligible type, short or inconsistent history,
-      // or no longer in the universe).
-      const scored = new Set(raw.map((r) => r.ticker));
-      const rated = await col.where("rsRating", ">=", 0).select().get();
-      const clearedAt = new Date().toISOString();
-      for (const d of rated.docs) {
-        if (scored.has(d.id)) continue;
-        writes.push({ ref: col.doc(d.id), data: { rsRating: null, rsScore: null, rsRatingUpdatedAt: clearedAt } });
       }
-      await batchSetWithCreatedAt(this.firebase.firestore, writes);
-      await this.meta.record(JOB_NAME, { ok: true, count: raw.length });
-      return { scored: raw.length, skipped };
+      // A rating nobody refreshes is wrong by tomorrow: clear it on every doc
+      // this run didn't rate (ineligible type, short or suspicious history, or
+      // no longer in the universe).
+      const inUniverse = new Set(universe);
+      const rated = await col.where("rsRating", ">=", 0).select().get();
+      for (const d of rated.docs) {
+        if (ratings.has(d.id) && inUniverse.has(d.id)) continue;
+        writes.push({
+          ref: col.doc(d.id),
+          data: {
+            rsRating: null,
+            rsScore: null,
+            rsAsOf: null,
+            rsRatingUpdatedAt: now,
+          },
+        });
+      }
+      await batchSetWithCreatedAt(db, writes);
+
+      const reasons: Record<string, number> = {};
+      for (const r of rejected.values()) reasons[r] = (reasons[r] ?? 0) + 1;
+      const trackedRejected = Object.fromEntries(
+        tracked.filter((t) => rejected.has(t)).map((t) => [t, rejected.get(t)]),
+      );
+      this.logger.log(
+        `RS as of ${anchors.asOf}: ${scores.size} market stocks ranked, ${trackedRated}/${universe.length} tracked rated; ` +
+          `unrated ${JSON.stringify(reasons)}`,
+      );
+      await this.meta.record(JOB_NAME, { ok: true, count: trackedRated });
+      return {
+        asOf: anchors.asOf,
+        marketRanked: scores.size,
+        trackedRated,
+        unrated: reasons,
+        trackedRejected,
+      };
     } catch (err) {
       await this.meta.record(JOB_NAME, {
         ok: false,
-        error: err.message,
+        error: (err as Error).message,
       });
       throw err;
     }
