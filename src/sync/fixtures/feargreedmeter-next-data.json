@@ -1,0 +1,19 @@
+{
+  "props": {
+    "pageProps": {
+      "data": {
+        "fgi": {
+          "latest": {
+            "now": 29,
+            "one_month_ago": 26,
+            "one_week_ago": 11,
+            "one_year_ago": 22,
+            "previous_close": 29,
+            "date": "2026-12-01"
+          },
+          "last_update": "2026-12-01T11:20:31"
+        }
+      }
+    }
+  }
+}

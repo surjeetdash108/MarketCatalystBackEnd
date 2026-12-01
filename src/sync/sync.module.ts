@@ -35,6 +35,7 @@ import { TickerPeriodAnalysisJob } from "./ticker-period-analysis.job";
 import { EarningsActualsJob } from "./earnings-actuals.job";
 import { OptionsChainsJob } from "./options-chains.job";
 import { FearGreedJob } from "./fear-greed.job";
+import { FearGreedMeterJob } from "./fear-greed-meter.job";
 import { RecapsJob } from "./recaps.job";
 import { FundamentalsGrowthJob } from "./fundamentals-growth.job";
 import { FinancialsJob } from "./financials.job";
@@ -136,6 +137,7 @@ import { MarketDataModule } from "../market-data/market-data.module";
     FinancialsJob,
     MarketBreadthJob,
     FearGreedJob,
+    FearGreedMeterJob,
     RecapsJob,
     PremarketJob,
     EodRecapJob,

@@ -11,6 +11,13 @@ import { sessionPhase } from "../vendors/market-data/fmp-mapping.util";
 import { PolygonService } from "../vendors/polygon/polygon.service";
 
 const JOB_NAME = "fear-greed";
+/**
+ * Our own index lives in `market_sentiment/fear_greed_computed`. The doc the
+ * dashboard, recap and move cards read — `fear_greed` — is written by
+ * fear-greed-meter.job (scraped from feargreedmeter.com), which compares itself
+ * to this one. Its history (market_sentiment_history) is unchanged.
+ */
+export const COMPUTED_DOC = "fear_greed_computed";
 /** Calendar days of daily closes pulled (~500 sessions): 125 for the momentum
  *  average + 252 for the scoring window + ~120 sessions of history. */
 const SERIES_DAYS = 730;
@@ -390,7 +397,7 @@ export class FearGreedJob implements OnModuleInit {
         this.firebase.firestore,
         this.firebase.firestore
           .collection("market_sentiment")
-          .doc("fear_greed"),
+          .doc(COMPUTED_DOC),
         {
           value,
           label: label(value),

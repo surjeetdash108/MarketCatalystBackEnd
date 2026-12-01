@@ -5,9 +5,13 @@ import { FirebaseAuthGuard } from "../common/firebase-auth.guard";
 
 /**
  * GET /market-data/market-sentiment — backs the Dashboard's Fear & Greed
- * card (the `market_sentiment/fear_greed` doc). Triggers the `fear-greed`
- * sync job on demand when stale/empty per decision #3a.
+ * card (the `market_sentiment/fear_greed` doc, scraped by `fear-greed-meter`;
+ * our own index is `fear_greed_computed`). Triggers `fear-greed-meter` on demand
+ * when stale/empty per decision #3a.
  */
+/** A scraped value this old is re-fetched on read (the scheduler normally does it first). */
+const METER_STALE_MS = 4 * 60 * 60 * 1000;
+
 @Controller("market-data")
 // Market data is the product. These read surfaces answered anonymous
 // callers, returning full datasets — the policy lived only in a Firestore
@@ -25,7 +29,8 @@ export class MarketSentimentController {
     "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
   )
   async marketSentiment() {
-    await this.marketData.ensureFresh("fear-greed");
+    // The card's value is scraped (fear-greed-meter), every 4 hours.
+    await this.marketData.ensureFresh("fear-greed-meter", METER_STALE_MS);
     const { market_sentiment } = await this.cached.get(["market_sentiment"]);
     return market_sentiment;
   }
