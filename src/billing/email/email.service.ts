@@ -553,7 +553,7 @@ export class EmailService {
       "trial-started",
       { trialEnd: shortDate(p.trialEndsAt), daysLeft },
       [
-        `You have free access to Market Catalyst, Stock Intelligence, Money Flow, Alpha Signals and Strategy Lab until ${longDate(p.trialEndsAt)} (${daysLeft}). No card, no automatic charge.`,
+        `You have free access to Market Catalyst, Stock Intelligence, Money Flow, Alpha Signals and Strategy Lab until ${longDate(p.trialEndsAt)} (${daysLeft}). No automatic charge.`,
       ],
     );
   }
