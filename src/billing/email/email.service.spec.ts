@@ -178,4 +178,19 @@ describe("EmailService", () => {
     }
     expect(sender.outbox[0].text).toContain("nothing will be charged");
   });
+
+  it("plan emails: 'Your free trial has started', no cadence after 'plan', no 'new features' line", async () => {
+    const { sender, emails } = setup();
+    await emails.welcome("u@example.com", { planId: "pro", interval: "monthly", amount: 0, currency: "USD", renewsAt: END, trialEndsAt: END, renewalAmount: 5900 });
+    await emails.welcome("u@example.com", { planId: "pro", interval: "monthly", amount: 5900, currency: "USD", renewsAt: END });
+    await emails.welcome("u@example.com", { planId: "starter", interval: "annual", amount: 30000, currency: "USD", renewsAt: END });
+    await emails.upgrade("u@example.com", { fromPlanId: "pro", planId: "elite", interval: "monthly", charged: 4000, currency: "USD", renewsAt: END });
+    const [trial, pro, starter, upgrade] = sender.outbox;
+    expect(trial.subject).toBe("Your free trial has started");
+    expect(trial.text).toContain("Your Pro plan is active with a free trial");
+    expect(pro.text).toContain("Your Pro plan is active.");
+    expect(starter.text).toContain("Your Starter plan is active.");
+    for (const m of [trial, pro, starter]) expect(m.text).not.toMatch(/plan \((monthly|annual)\) is active/);
+    expect(`${upgrade.text} ${upgrade.html}`).not.toMatch(/new features are available/);
+  });
 });

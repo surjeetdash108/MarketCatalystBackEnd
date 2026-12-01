@@ -223,18 +223,13 @@ export class EmailService {
     },
   ) {
     if (p.trialEndsAt) {
-      return this.send(
-        "welcome",
-        to,
-        `Your ${planName(p.planId)} free trial has started`,
-        [
-          `Your ${planName(p.planId)} plan (${p.interval}) is active with a free trial until ${longDate(p.trialEndsAt)}. Nothing was charged today.`,
-          p.renewalAmount != null
-            ? `On ${longDate(p.trialEndsAt)} your card is charged ${money(p.renewalAmount, p.currency)} plus any applicable tax, and the plan renews ${p.interval === "annual" ? "every year" : "every month"} until you cancel.`
-            : `Your first charge is on ${longDate(p.trialEndsAt)}.`,
-          "Cancel any time before then in Manage Plan and you pay nothing.",
-        ],
-      );
+      return this.send("welcome", to, "Your free trial has started", [
+        `Your ${planName(p.planId)} plan is active with a free trial until ${longDate(p.trialEndsAt)}. Nothing was charged today.`,
+        p.renewalAmount != null
+          ? `On ${longDate(p.trialEndsAt)} your card is charged ${money(p.renewalAmount, p.currency)} plus any applicable tax, and the plan renews ${p.interval === "annual" ? "every year" : "every month"} until you cancel.`
+          : `Your first charge is on ${longDate(p.trialEndsAt)}.`,
+        "Cancel any time before then in Manage Plan and you pay nothing.",
+      ]);
     }
     // A $0 first payment (a 100% code) isn't announced as a charge.
     const chargedLine =
@@ -255,10 +250,7 @@ export class EmailService {
           card: "Card on file",
           nextBilling: shortDate(p.renewsAt),
         },
-        [
-          `Your ${planName(p.planId)} plan (${p.interval}) is active.`,
-          chargedLine,
-        ],
+        [`Your ${planName(p.planId)} plan is active.`, chargedLine],
       );
     }
     return this.send(
@@ -266,7 +258,7 @@ export class EmailService {
       to,
       `Welcome to MarketCatalyst ${planName(p.planId)}`,
       [
-        `Your ${planName(p.planId)} plan (${p.interval}) is active.`,
+        `Your ${planName(p.planId)} plan is active.`,
         chargedLine,
         "Cancel anytime. You keep access until the end of your billing period.",
       ],
@@ -285,7 +277,7 @@ export class EmailService {
     },
   ) {
     return this.send("upgrade", to, `You're now on ${planName(p.planId)}`, [
-      `Your plan changed from ${planName(p.fromPlanId)} to ${planName(p.planId)} (${p.interval}). The new features are available now.`,
+      `Your plan changed from ${planName(p.fromPlanId)} to ${planName(p.planId)} (${p.interval}).`,
       p.charged != null && p.charged > 0
         ? `Charged today: ${money(p.charged, p.currency)}.`
         : "",

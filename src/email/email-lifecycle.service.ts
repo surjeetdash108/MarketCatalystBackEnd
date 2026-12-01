@@ -259,9 +259,16 @@ export class EmailLifecycleService implements OnModuleInit {
   }
 
   private async sweepOne(uid: string, now: number): Promise<number> {
-    const u = (await this.firebase.auth
-      .getUser(uid)
-      .catch(() => null)) as UserRecord | null;
+    // A lookup failure is logged, not swallowed: a worker without Firebase Auth
+    // read access once skipped every account here without a trace, so Google
+    // sign-ups never got Welcome and no one got the trial emails.
+    const u = (await this.firebase.auth.getUser(uid).catch((err: Error) => {
+      if ((err as { code?: string }).code !== "auth/user-not-found")
+        this.logger.warn(
+          `email-lifecycle ${uid}: auth lookup failed: ${err.message}`,
+        );
+      return null;
+    })) as UserRecord | null;
     if (!u?.email || !u.emailVerified) return 0;
     const created = Date.parse(u.metadata.creationTime);
     if (!Number.isFinite(created) || created < this.lifecycleFrom) return 0;
