@@ -161,6 +161,14 @@ describe("EmailService", () => {
     expect(msg.html).toContain("Money Flow, Alpha Signals and Strategy Lab until");
   });
 
+  it("Trial ending names Elite as the plan that keeps Alpha Signals and Strategy Lab", async () => {
+    const { sender, emails } = setup();
+    await emails.trialEnding("user@example.com", { trialEndsAt: END, unsubscribeUrl: "http://app.test/u" });
+    const m = sender.outbox[0];
+    expect(m.html).toContain("or Elite to also keep Alpha Signals and Strategy Lab");
+    expect(m.text).toContain("or Elite to also keep Alpha Signals and Strategy Lab");
+  });
+
   it("Trial ending / ended no longer call the free intro a Starter trial", async () => {
     const { sender, emails } = setup();
     await emails.trialEnding("user@example.com", { trialEndsAt: END, unsubscribeUrl: "http://app.test/u" });

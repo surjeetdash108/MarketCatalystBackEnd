@@ -876,6 +876,12 @@ export const API_CATALOG = {
     ],
     check: { skip: "destructive admin write" },
   },
+  "GET /api/billing/referral/status": {
+    summary:
+      "The code this account was referred with (or null) and whether it can still add one (no code yet, first-time customer). Drives Settings > Plan \"Have a referral code?\".",
+    store: ["referral_attributions", "customers", "subscriptions", "paid_emails"],
+    check: { skip: "user-specific" },
+  },
   "POST /api/billing/referral/claim": {
     summary:
       "A new user who signed up from a referral link is attributed to the referrer (first code wins; new customers only). Both get $25 credit after the new user's first payment.",

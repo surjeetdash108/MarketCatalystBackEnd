@@ -72,6 +72,15 @@ export class BillingController {
   }
 
   /**
+   * Whether this account was referred, and whether it can still add a code
+   * (Settings > Plan "Have a referral code?").
+   */
+  @Get("referral/status")
+  referralStatus(@CurrentUser() uid: string) {
+    return this.referrals.claimStatus(uid);
+  }
+
+  /**
    * A new user who signed up from a referral link: attribute them to the
    * referrer. Both get credit after the new user's first payment.
    */
