@@ -227,3 +227,10 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - UI aa9ce77 + 2ae10bf (hosting): Settings badge "Free trial", filled "See the plans", "Cancel anytime. No questions asked." under each plan button, no renewal line under Subscribe, no Target/Upside/Range in the Technical rating panel, What Matters Now hidden (SHOW_WHAT_MATTERS_NOW in dashboard.tsx).
 - Open: the worker's service account (backend-runtime@) can't read Firebase Auth, so the hourly lifecycle sweep sends nothing (Google-signup Welcome/Trial started, Getting started, Trial ending/ended). Fix: grant roles/firebaseauth.viewer — not done yet.
 - Rollback: worker 00351-lht, live 00302-87p, jobs `…@sha256:19cb230b054304b070ff1320d98cd7ecebbc0569d63197845744a8015865af65`; UI: redeploy a build from 5a94683.
+
+## 2026-12-02 (later) — info@ in email templates; trial-started email without "no card"; plans page cancel note; Chart Notes hidden in menu
+
+- IAM (done): backend-runtime@ now has roles/firebaseauth.viewer, so the hourly email-lifecycle sweep works (Google-signup Welcome/Trial started, Getting started, First activation, Trial ending/ended). Accounts that missed Welcome/Trial started before the fix were marked "skipped" in email_log (no late welcomes).
+- Backend 03d09ab: worker `market-catalyst-backend-00353-jvx`, live `market-catalyst-live-00304-f2f`; premarket-job and history-backfill-job on `…@sha256:4ff7487c59df6f599200748770e81ca8b550c389eb08a1faac3bd33e0ad183a0`. support@ → info@ in all 8 HTML templates; trial-started email drops every "no card" mention and keeps "No automatic charge."
+- UI 9c2e0ca (hosting): one "Cancel anytime. No questions asked." above the Monthly/Annual toggle (none under the Subscribe buttons); Chart Notes removed from the profile menu (page still at /menu/notes).
+- Rollback: worker 00352-d5r, live 00303-9pw, jobs `…@sha256:de65b4b7185763dbadb467020a9d88dd4e0edb8489e079570531b33a1b9370d5`; UI: redeploy a build from 2ae10bf.
