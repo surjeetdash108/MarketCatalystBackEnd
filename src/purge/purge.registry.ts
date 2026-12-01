@@ -182,7 +182,7 @@ export const PURGE_TARGETS: PurgeTarget[] = [
     dateField: "asOfDate",
     dateFormat: "date",
     recursive: false,
-    jobs: ["fear-greed"],
+    jobs: ["fear-greed", "fear-greed-meter"],
   },
   {
     collection: "options_chains",

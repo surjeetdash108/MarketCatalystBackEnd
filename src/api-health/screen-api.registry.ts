@@ -555,7 +555,7 @@ export const API_CATALOG = {
     summary:
       "The Fear & Greed index: value, label, components and intraday readings.",
     store: ["market_sentiment"],
-    producers: ["fear-greed"],
+    producers: ["fear-greed-meter", "fear-greed"],
   },
   "GET /market-data/market-sentiment-history": {
     summary: "Fear & Greed history by date.",

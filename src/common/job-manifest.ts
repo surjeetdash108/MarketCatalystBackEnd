@@ -110,6 +110,12 @@ const SCHEDULER: JobManifestEntry[] = [
     schedules: ["*/15 9-16 * * 1-5", "15 18 * * 1-5"],
     note: "reads market-breadth output, so it trails it by 15m post-close",
   },
+  {
+    name: "fear-greed-meter",
+    trigger: "scheduler",
+    schedules: ["0 */4 * * *"],
+    note: "scrapes the stock Fear & Greed value from feargreedmeter.com every 4 hours into market_sentiment/fear_greed (the doc the dashboard card reads) and compares it with our own index, now fear_greed_computed. A failed or invalid scrape leaves the last good value. Cloud Scheduler entry sync-fear-greed-meter (deploy/create-fear-greed-meter-scheduler.sh) — a code deploy does not create it",
+  },
   { name: "intraday-bars", trigger: "scheduler", schedules: ["25 16 * * 1-5"] },
   { name: "macro-events", trigger: "scheduler", schedules: ["10 18 * * 1-5"] },
   {
