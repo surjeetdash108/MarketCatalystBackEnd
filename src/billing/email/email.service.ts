@@ -602,7 +602,7 @@ export class EmailService {
       "trial-ending",
       { trialEnd: shortDate(p.trialEndsAt) },
       [
-        `Your free access ends on ${longDate(p.trialEndsAt)}. No card is on file, so nothing will be charged. Choose a plan: ${this.appUrl}/choose-plan`,
+        `Your free access ends on ${longDate(p.trialEndsAt)}. No card is on file, so nothing will be charged. Choose a plan to keep your access: Starter for Market Catalyst and Stock Intelligence, Pro to keep Money Flow too, or Elite to also keep Alpha Signals and Strategy Lab: ${this.appUrl}/choose-plan`,
       ],
       { unsubscribeUrl: p.unsubscribeUrl },
     );

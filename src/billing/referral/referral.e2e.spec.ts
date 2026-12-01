@@ -85,6 +85,18 @@ describe("refer a friend: A must have an active plan; A and B each get $25 credi
     expect((await a.as("old_d").post("/api/billing/referral/claim", { code })).body).toEqual({ ok: false, outcome: "not_first_time" });
   });
 
+  it("status: a new user can add a code until they claim one; existing customers and the referred cannot", async () => {
+    a = await billingApp();
+    await a.subscribe("ref_a", "pro", "monthly");
+    const code = (await a.as("ref_a").get("/api/billing/referral")).body.code;
+    const b = a.user("friend_e");
+    expect((await b.get("/api/billing/referral/status")).body).toEqual({ claimedCode: null, canClaim: true });
+    await b.post("/api/billing/referral/claim", { code });
+    expect((await b.get("/api/billing/referral/status")).body).toEqual({ claimedCode: code, canClaim: false });
+    // A paying member was never referred and can't add a code now.
+    expect((await a.as("ref_a").get("/api/billing/referral/status")).body).toEqual({ claimedCode: null, canClaim: false });
+  });
+
   it("no credit while B is only on the free trial; the credit comes with B's first real charge", async () => {
     a = await billingApp({ env: { TRIAL_DAYS: "7" } });
     await a.subscribe("ref_a", "pro", "monthly");

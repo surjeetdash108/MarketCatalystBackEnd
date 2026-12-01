@@ -148,24 +148,7 @@ export class ReferralService {
     const attrRef = this.db.collection("referral_attributions").doc(friendUid);
     const prior = (await attrRef.get()).data();
     if (prior) return prior.code === ref.code ? "already_claimed" : "invalid";
-    const [cust, sub] = await Promise.all([
-      this.db.collection("customers").doc(friendUid).get(),
-      this.db.collection("subscriptions").doc(friendUid).get(),
-    ]);
-    // New customers only: never paid (under this or an earlier account with the
-    // same email) and never had a subscription.
-    if (cust.data()?.firstPaidAt || sub.exists) return "not_first_time";
-    try {
-      const email = (await this.firebase.auth.getUser(friendUid)).email;
-      if (
-        email &&
-        (await this.db.collection("paid_emails").doc(emailHash(email)).get())
-          .exists
-      )
-        return "not_first_time";
-    } catch {
-      /* no auth record */
-    }
+    if (!(await this.firstTimeCustomer(friendUid))) return "not_first_time";
     if (opts.dryRun) return "claimed";
     const created = await this.db.runTransaction(async (tx) => {
       if ((await tx.get(attrRef)).exists) return false;
@@ -178,6 +161,43 @@ export class ReferralService {
       return true;
     });
     return created ? "claimed" : "already_claimed";
+  }
+
+  /**
+   * New customers only: never paid (under this or an earlier account with the
+   * same email) and never had a subscription.
+   */
+  private async firstTimeCustomer(uid: string): Promise<boolean> {
+    const [cust, sub] = await Promise.all([
+      this.db.collection("customers").doc(uid).get(),
+      this.db.collection("subscriptions").doc(uid).get(),
+    ]);
+    if (cust.data()?.firstPaidAt || sub.exists) return false;
+    try {
+      const email = (await this.firebase.auth.getUser(uid)).email;
+      if (
+        email &&
+        (await this.db.collection("paid_emails").doc(emailHash(email)).get())
+          .exists
+      )
+        return false;
+    } catch {
+      /* no auth record */
+    }
+    return true;
+  }
+
+  /**
+   * For Settings > Plan: the code this account was referred with, and whether
+   * it can still add one (no code yet, and a first-time customer). The same
+   * rules as claim(), so the box only shows when a claim could succeed.
+   */
+  async claimStatus(
+    uid: string,
+  ): Promise<{ claimedCode: string | null; canClaim: boolean }> {
+    const claimedCode = await this.attributedCode(uid);
+    if (claimedCode) return { claimedCode, canClaim: false };
+    return { claimedCode: null, canClaim: await this.firstTimeCustomer(uid) };
   }
 
   /** The code this user was referred with, if any. */
