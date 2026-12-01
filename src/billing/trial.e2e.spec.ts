@@ -42,7 +42,7 @@ describe("7-day free trial on every plan (once per email, card required)", () =>
     expect(inv).toMatchObject({ amount: 0, status: "SUCCESS" });
     expect(inv.lines[0]).toMatchObject({ description: "Free trial (7 days)", amount: 0 });
     const welcome = a.sender.outbox.find((m) => m.tag === "welcome")!;
-    expect(welcome.subject).toBe("Your Pro free trial has started");
+    expect(welcome.subject).toBe("Your free trial has started");
     await a.advanceDays(8);
     inv = (await u.get("/api/billing/invoices")).body.invoices[0];
     expect(inv).toMatchObject({ amount: 5900, planId: "pro" });
