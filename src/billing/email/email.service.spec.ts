@@ -151,7 +151,8 @@ describe("EmailService", () => {
     // The free week opens every feature group, Alpha Signals and Strategy Lab included.
     expect(msg.text).toContain("Market Catalyst, Stock Intelligence, Money Flow, Alpha Signals and Strategy Lab");
     expect(msg.text).toContain("24 November 2026 (4 days left)");
-    expect(msg.text).toContain("No card, no automatic charge");
+    expect(msg.text).toContain("No automatic charge.");
+    expect(`${msg.text} ${msg.html}`).not.toMatch(/no card/i);
     for (const part of [msg.subject, msg.text, msg.html]) {
       expect(part).not.toMatch(/Starter trial|\$39\/mo|next 7 days/);
     }
