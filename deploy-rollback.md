@@ -220,3 +220,10 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - Backend ed14dcf: worker `market-catalyst-backend-00351-lht`, live `market-catalyst-live-00302-87p`; premarket-job and history-backfill-job on `…@sha256:19cb230b054304b070ff1320d98cd7ecebbc0569d63197845744a8015865af65`. New route `GET /api/billing/referral/status`.
 - UI 5a94683 (hosting): signup referral field, welcome-screen referral result and five-module list, Settings > Plan referral box, trial banner on Strategy Lab and Alpha Signals.
 - Rollback: worker 00349-zcf, live 00300-kz6, jobs `…@sha256:963155c155231ff05983b916c8dc8f6de1977ed1608fbe59cf2c251e2cdc46cc`; UI: redeploy a build from before 5a94683 (the Settings box hides itself if the status route is missing).
+
+## 2026-12-02 — Plan email wording; UI plan copy; Technical rating target row removed; What Matters Now hidden
+
+- Backend 1424a72: worker `market-catalyst-backend-00352-d5r`, live `market-catalyst-live-00303-9pw`; premarket-job and history-backfill-job on `…@sha256:de65b4b7185763dbadb467020a9d88dd4e0edb8489e079570531b33a1b9370d5`. Emails: "Your free trial has started", "Your <Plan> plan is active" (no cadence), upgrade email without "The new features are available now."; lifecycle sweep logs auth lookup failures.
+- UI aa9ce77 + 2ae10bf (hosting): Settings badge "Free trial", filled "See the plans", "Cancel anytime. No questions asked." under each plan button, no renewal line under Subscribe, no Target/Upside/Range in the Technical rating panel, What Matters Now hidden (SHOW_WHAT_MATTERS_NOW in dashboard.tsx).
+- Open: the worker's service account (backend-runtime@) can't read Firebase Auth, so the hourly lifecycle sweep sends nothing (Google-signup Welcome/Trial started, Getting started, Trial ending/ended). Fix: grant roles/firebaseauth.viewer — not done yet.
+- Rollback: worker 00351-lht, live 00302-87p, jobs `…@sha256:19cb230b054304b070ff1320d98cd7ecebbc0569d63197845744a8015865af65`; UI: redeploy a build from 5a94683.
