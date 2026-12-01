@@ -214,3 +214,9 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - Backend 16e830b: worker `market-catalyst-backend-00349-zcf`, live `market-catalyst-live-00300-kz6`; premarket-job and history-backfill-job on `…@sha256:963155c155231ff05983b916c8dc8f6de1977ed1608fbe59cf2c251e2cdc46cc`.
 - UI c748114 (hosting): trial banner trimmed, Settings plan/recap wording, "Schedule & Share Recap", collapsible What Matters Now, no chips on the Market Direction slide.
 - Rollback: worker market-catalyst-backend-00348-rkg, live market-catalyst-live-00299-jg5 (jobs: the previous worker image); UI: redeploy the build before c748114.
+
+## 2026-12-01 (later) — Referral code at signup + Settings; trial banner on SL/AS; trial emails name Elite
+
+- Backend ed14dcf: worker `market-catalyst-backend-00351-lht`, live `market-catalyst-live-00302-87p`; premarket-job and history-backfill-job on `…@sha256:19cb230b054304b070ff1320d98cd7ecebbc0569d63197845744a8015865af65`. New route `GET /api/billing/referral/status`.
+- UI 5a94683 (hosting): signup referral field, welcome-screen referral result and five-module list, Settings > Plan referral box, trial banner on Strategy Lab and Alpha Signals.
+- Rollback: worker 00349-zcf, live 00300-kz6, jobs `…@sha256:963155c155231ff05983b916c8dc8f6de1977ed1608fbe59cf2c251e2cdc46cc`; UI: redeploy a build from before 5a94683 (the Settings box hides itself if the status route is missing).
