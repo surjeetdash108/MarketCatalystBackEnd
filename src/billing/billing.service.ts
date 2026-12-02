@@ -1355,6 +1355,8 @@ export function localQuote(
     total: price.amount - off,
     taxLabel: null,
     taxPending: true,
+    // No provider: no tax is calculated, so the UI shows no tax lines.
+    taxEnabled: false,
   };
 }
 

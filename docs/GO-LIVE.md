@@ -35,7 +35,7 @@ Guard rails (enforced in code, tested):
    - Endpoint URL: `https://app.marketcatalyst.ai/api/billing/webhook`.
    - Events (`STRIPE_EVENT_MAP` lists these, and the seed prints the same list): `checkout.session.completed`, `checkout.session.expired`, `setup_intent.succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`, `invoice.upcoming`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`. API version: `2025-08-27.basil`.
    - Save, then **Signing secret → Reveal** and copy the `whsec_…` value.
-4. Do the test-mode dashboard settings in section 2 (Stripe Tax with a Texas registration, payment methods Card + Link, customer emails off).
+4. Do the test-mode dashboard settings in section 2 (payment methods Card + Link, customer emails off; Stripe Tax only if `STRIPE_AUTOMATIC_TAX=true`).
 
 ### 0.2 Store the secrets and point production at Stripe test mode
 
@@ -71,7 +71,7 @@ npm run build && firebase deploy --only hosting --project market-catalyst-502415
 ```bash
 cd ../MarketCatalystBackEnd
 read -rs STRIPE_SECRET_KEY; export STRIPE_SECRET_KEY        # paste sk_test_…, Enter
-export STRIPE_PRODUCT_TAX_CODE=txcd_…  APP_URL=https://app.marketcatalyst.ai
+export APP_URL=https://app.marketcatalyst.ai                 # automatic tax off: no tax code needed
 npx ts-node --transpile-only scripts/stripe-seed.ts         # products, prices, portal; prints STRIPE_PORTAL_CONFIGURATION
 read -rs STRIPE_WEBHOOK_SECRET; export STRIPE_WEBHOOK_SECRET  # paste whsec_…, Enter
 npm run go-live-check -- --mode=test                         # read-only; never prints values
@@ -158,7 +158,8 @@ put_secret() {  # usage: put_secret NAME   (then paste the value, press Enter)
 | `EMAIL_REPLY_TO` | plain | live + worker | your support inbox | in the env command below |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | plain (public) | UI build (`MarketCatalystUI/.env.production.local`) | Dashboard → Developers → API keys → Publishable key (`pk_test_…` / `pk_live_…`) | `echo 'NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_…' >> MarketCatalystUI/.env.production.local` (gitignored), then rebuild and deploy the UI |
 | `NEXT_PUBLIC_STRIPE_PAYMENT_METHOD_TYPES` | plain | UI build | same list as `STRIPE_PAYMENT_METHOD_TYPES` | same file as above |
-| `STRIPE_PRODUCT_TAX_CODE` | plain | your shell, when running the seed script | Stripe tax codes list, the SaaS code your accountant confirms (`txcd_…`) | `export STRIPE_PRODUCT_TAX_CODE=txcd_…` before `scripts/stripe-seed.ts` |
+| `STRIPE_AUTOMATIC_TAX` | plain | live | `false` / unset at launch (approved: no tax). `true` only once Stripe Tax is active with registrations | leave unset; to enable later: `--update-env-vars=STRIPE_AUTOMATIC_TAX=true` on market-catalyst-live |
+| `STRIPE_PRODUCT_TAX_CODE` | plain | your shell, when running the seed script — **only with `STRIPE_AUTOMATIC_TAX=true`** | Stripe tax codes list, the SaaS code your accountant confirms (`txcd_…`) | `export STRIPE_AUTOMATIC_TAX=true STRIPE_PRODUCT_TAX_CODE=txcd_…` before `scripts/stripe-seed.ts` |
 | `LAUNCH_PROMO_PREFIX`, `LAUNCH_PROMO_PERCENT` | plain | your shell, when running the launch migration | your launch offer | `export …` before `scripts/launch-migration.ts` |
 | `STREAM_TICKET_SECRET` | secret | live | **already set** | — |
 
@@ -184,11 +185,12 @@ The jobs use the worker's code but not the billing settings, so nothing needs se
 Toggle **Test mode** on (top right) for everything below. Repeat it in live mode at step 7 of the order.
 
 1. **Business details:** Settings → Business → public details, statement descriptor `MARKETCATALYST`, support email and phone.
-2. **Stripe Tax:**
+2. **Stripe Tax — skip at launch.** Launch runs with `STRIPE_AUTOMATIC_TAX` off (approved): no tax is calculated or charged, and go-live-check skips the registration check. To enable tax later:
    - Settings → Tax → turn on, and set your origin (head-office) address.
    - Registrations → **Add registration → United States → Texas** (add other states as nexus requires).
-   - Default tax behaviour: **Exclusive** (the seed script also sets it per price).
-3. **Product tax code:** confirm the SaaS code with your accountant, then `export STRIPE_PRODUCT_TAX_CODE=txcd_…`. The seed script sets it on every product.
+   - Default tax behaviour: **Exclusive** (the seed script already sets it per price).
+   - Re-run the seed with `STRIPE_AUTOMATIC_TAX=true STRIPE_PRODUCT_TAX_CODE=txcd_…`, set `STRIPE_AUTOMATIC_TAX=true` on market-catalyst-live, and update existing subscriptions (`automatic_tax[enabled]=true`; they are not changed automatically).
+3. **Product tax code:** not needed while automatic tax is off. When enabling tax, confirm the SaaS code with your accountant; the seed sets it on every product.
 4. **Payment methods:** Settings → Payment methods.
    - Turn on Card and Link. Apple Pay and Google Pay come with Card.
    - Turn on PayPal only if it's offered and you want it, then add it to both payment-method-type variables.
@@ -206,7 +208,7 @@ Toggle **Test mode** on (top right) for everything below. Repeat it in live mode
 
 ```bash
 read -rs STRIPE_SECRET_KEY; export STRIPE_SECRET_KEY        # paste sk_test_…, Enter
-export STRIPE_PRODUCT_TAX_CODE=txcd_…  APP_URL=https://app.marketcatalyst.ai
+export APP_URL=https://app.marketcatalyst.ai                 # automatic tax off: no tax code needed
 npx ts-node --transpile-only scripts/stripe-seed.ts            # prints STRIPE_PORTAL_CONFIGURATION + webhook events
 unset STRIPE_SECRET_KEY
 ```

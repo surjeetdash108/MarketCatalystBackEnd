@@ -33,6 +33,7 @@ import type {
   ProviderChangeKind,
 } from "../types";
 import { stripeKeyMode, usableStripeKey } from "./stripe-key";
+import { automaticTaxEnabled } from "./stripe-tax";
 
 /**
  * StripeBillingProvider — selected with BILLING_PROVIDER=stripe.
@@ -50,13 +51,17 @@ import { stripeKeyMode, usableStripeKey } from "./stripe-key";
  *   - uid/planId/interval live in Subscription metadata (and Customer metadata.uid);
  *     scheduled downgrades are Subscription Schedules whose next phase carries the
  *     new metadata, so it follows the plan automatically;
- *   - tax: Stripe Tax (automatic_tax) — no rates in our code;
+ *   - tax: Stripe Tax (automatic_tax), only when STRIPE_AUTOMATIC_TAX=true — no
+ *     rates in our code. Off (the default): no tax is calculated or charged,
+ *     and nothing depends on Stripe Tax being set up;
  *   - amounts are minor units on both sides.
  *
  * Config (Secret Manager / env; see docs/PLACEHOLDERS.md):
  *   STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET                    (secrets)
  *   STRIPE_PORTAL_CONFIGURATION   bpc_… (optional; Stripe's default portal otherwise)
  *   STRIPE_RETENTION_COUPON_ID    optional override of the generated retention coupon
+ *   STRIPE_AUTOMATIC_TAX          "true" = Stripe Tax on checkouts, trials and scheduled
+ *                                 switches; anything else (or unset) = off
  *   STRIPE_PAYMENT_METHOD_TYPES   default "card" (Apple Pay / Google Pay ride on card); never "link";
  *                                 add ",paypal" only if the account supports it — never crypto/UPI.
  *                                 Must match NEXT_PUBLIC_STRIPE_PAYMENT_METHOD_TYPES in the UI.
@@ -224,6 +229,16 @@ export class StripeBillingProvider implements BillingProvider {
     return (
       types.length ? types : ["card"]
     ) as Stripe.SubscriptionCreateParams.PaymentSettings.PaymentMethodType[];
+  }
+
+  /**
+   * Stripe Tax on new subscriptions, checkout previews and schedule phases:
+   * only when STRIPE_AUTOMATIC_TAX is exactly "true" (surrounding spaces and
+   * case ignored). Plan changes, renewals and invoice previews inherit each
+   * subscription's own setting.
+   */
+  get automaticTax(): boolean {
+    return automaticTaxEnabled(this.config.get("STRIPE_AUTOMATIC_TAX", ""));
   }
 
   // ── prices ────────────────────────────────────────────────────────────
@@ -452,17 +467,20 @@ export class StripeBillingProvider implements BillingProvider {
     const discounts = [coupon, credit]
       .filter(Boolean)
       .map((c) => ({ coupon: c }));
+    // Tax only with Stripe Tax on and a billing region to tax.
+    const taxEnabled = this.automaticTax;
+    const taxRegion = taxEnabled ? input.region : null;
     let inv: Stripe.Invoice;
     try {
       inv = await this.stripe.invoices.createPreview({
-        automatic_tax: { enabled: !!input.region },
-        ...(input.region
+        automatic_tax: { enabled: !!taxRegion },
+        ...(taxRegion
           ? {
               customer_details: {
                 address: {
-                  country: input.region.country,
-                  state: input.region.state ?? undefined,
-                  postal_code: input.region.postalCode ?? undefined,
+                  country: taxRegion.country,
+                  state: taxRegion.state ?? undefined,
+                  postal_code: taxRegion.postalCode ?? undefined,
                 },
               },
             }
@@ -470,18 +488,27 @@ export class StripeBillingProvider implements BillingProvider {
         subscription_details: { items: [{ price }] },
         ...(discounts.length ? { discounts } : {}),
       });
-    } catch (taxErr) {
-      // Fail closed: never show a total without the tax that will be charged.
+    } catch (err) {
+      // Fail closed: never show a total that isn't the one that will be
+      // charged — with Stripe Tax on, that means never without the tax.
       this.logger.warn(
-        `Stripe tax preview failed: ${(taxErr as Error).message}`,
+        `Stripe ${taxEnabled ? "tax " : ""}preview failed: ${(err as Error).message}`,
       );
-      throw new ServiceUnavailableException({
-        statusCode: 503,
-        code: "tax_unavailable",
-        message: "Couldn't calculate tax. Please try again.",
-      });
+      throw new ServiceUnavailableException(
+        taxEnabled
+          ? {
+              statusCode: 503,
+              code: "tax_unavailable",
+              message: "Couldn't calculate tax. Please try again.",
+            }
+          : {
+              statusCode: 503,
+              code: "quote_unavailable",
+              message: "Couldn't load your order summary. Please try again.",
+            },
+      );
     }
-    const tax = sumAmounts(inv.total_taxes);
+    const tax = taxEnabled ? sumAmounts(inv.total_taxes) : 0;
     return {
       currency: inv.currency.toUpperCase(),
       // The first charge (after any trial — the service works out "due today").
@@ -490,7 +517,8 @@ export class StripeBillingProvider implements BillingProvider {
       tax,
       total: inv.total,
       taxLabel: tax > 0 ? "Sales tax" : null,
-      taxPending: !input.region,
+      taxPending: taxEnabled && !input.region,
+      taxEnabled,
     };
   }
 
@@ -567,7 +595,7 @@ export class StripeBillingProvider implements BillingProvider {
             save_default_payment_method: "on_subscription",
             payment_method_types: this.paymentMethodTypes,
           },
-          automatic_tax: { enabled: true },
+          automatic_tax: { enabled: this.automaticTax },
           // Trial: no charge today; the card is collected with the pending
           // SetupIntent, and without a card the trial simply ends (no charge).
           ...(trial
@@ -853,7 +881,7 @@ export class StripeBillingProvider implements BillingProvider {
           Math.floor(Date.now() / 1000),
         ),
         trial_settings: { end_behavior: { missing_payment_method: "cancel" } },
-        automatic_tax: { enabled: true },
+        automatic_tax: { enabled: this.automaticTax },
         ...(md.coupon ? { discounts: [{ coupon: md.coupon }] } : {}),
         metadata: {
           uid: md.uid,
@@ -1423,6 +1451,9 @@ export class StripeBillingProvider implements BillingProvider {
     const trialEnd = sub.status === "trialing" ? sub.trial_end : null;
     const discounts = this.discountRefs(sub);
     const next = [...discounts, ...(credit ? [{ coupon: credit }] : [])];
+    // Every phase states the tax setting, so a scheduled switch never drops
+    // (or adds) Stripe Tax on its own.
+    const automatic_tax = { enabled: this.automaticTax };
     await this.stripe.subscriptionSchedules.update(schedId, {
       end_behavior: "release",
       phases: [
@@ -1432,11 +1463,13 @@ export class StripeBillingProvider implements BillingProvider {
           end_date: item.current_period_end,
           ...(trialEnd ? { trial_end: trialEnd } : {}),
           ...(discounts.length ? { discounts } : {}),
+          automatic_tax,
           metadata: { ...sub.metadata },
         },
         {
           items: [{ price: priceId }],
           ...(next.length ? { discounts: next } : {}),
+          automatic_tax,
           metadata,
           proration_behavior: "none",
         },
@@ -1658,6 +1691,7 @@ export class StripeBillingProvider implements BillingProvider {
           ? { proration_behavior: ph.proration_behavior }
           : {}),
         ...(discounts.length ? { discounts } : {}),
+        automatic_tax: { enabled: this.automaticTax },
       }));
     await this.stripe.subscriptionSchedules.update(sched.id, {
       end_behavior: "release",

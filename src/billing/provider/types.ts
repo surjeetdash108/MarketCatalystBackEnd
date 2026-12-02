@@ -305,4 +305,9 @@ export interface CheckoutQuote {
   taxLabel: string | null;
   /** true when the provider could not compute tax yet (no region). */
   taxPending: boolean;
+  /**
+   * Whether tax is calculated at all (Stripe: STRIPE_AUTOMATIC_TAX). false:
+   * tax is always 0 and the UI shows no tax lines or "+ tax" wording.
+   */
+  taxEnabled: boolean;
 }

@@ -294,7 +294,7 @@ describe("StripeBillingProvider — embedded checkout", () => {
   });
 
   it("creates an incomplete subscription with automatic tax, the address on the customer, and returns the confirmation secret", async () => {
-    const { p, m } = provider();
+    const { p, m } = provider({ STRIPE_AUTOMATIC_TAX: "true" });
     const s = await p.createCheckout({
       uid: "u1",
       customerId: "cus_1",
@@ -392,7 +392,7 @@ describe("StripeBillingProvider — embedded checkout", () => {
   });
 
   it("tax preview: Stripe Tax for the billing region; subtotal/discount/tax/total from the preview invoice", async () => {
-    const { p, m } = provider();
+    const { p, m } = provider({ STRIPE_AUTOMATIC_TAX: "true" });
     const q = await p.previewCheckout({
       price: PRO_M,
       discount: null,
@@ -413,6 +413,7 @@ describe("StripeBillingProvider — embedded checkout", () => {
       total: 5748,
       taxLabel: "Sales tax",
       taxPending: false,
+      taxEnabled: true,
     });
   });
 
@@ -420,7 +421,7 @@ describe("StripeBillingProvider — embedded checkout", () => {
     const m = mockClient();
     const preview = jest.fn(() => Promise.reject(new Error("tax calculation failed")));
     m.raw.invoices.createPreview = preview;
-    const { p } = provider({}, m);
+    const { p } = provider({ STRIPE_AUTOMATIC_TAX: "true" }, m);
     await expect(
       p.previewCheckout({ price: PRO_M, discount: null, region: { country: "US", state: "TX", postalCode: "78701" } }),
     ).rejects.toMatchObject({ response: { code: "tax_unavailable" } });
@@ -437,6 +438,258 @@ describe("StripeBillingProvider — embedded checkout", () => {
       amountDueToday: 5900,
     });
   });
+});
+
+describe("StripeBillingProvider — automatic tax (STRIPE_AUTOMATIC_TAX)", () => {
+  const ON = { STRIPE_AUTOMATIC_TAX: "true" };
+  const TX = { country: "US", state: "TX", postalCode: "78701" };
+  /** What Stripe returns for a preview without tax: total = subtotal − discount. */
+  const untaxed = () =>
+    jest.fn(() =>
+      Promise.resolve({
+        currency: "usd",
+        subtotal: 5900,
+        total: 5310,
+        amount_due: 5310,
+        total_taxes: [],
+        total_discount_amounts: [{ amount: 590 }],
+        lines: { data: [] },
+      }),
+    );
+  const paidCheckout = (p: StripeBillingProvider) =>
+    p.createCheckout({
+      uid: "u1",
+      customerId: "cus_1",
+      price: PRO_M,
+      discount: null,
+      successUrl: "s",
+      cancelUrl: "c",
+      idempotencyKey: "tax-k",
+    });
+  const startTrial = async (p: StripeBillingProvider) => {
+    SETI.metadata = {
+      uid: "u1",
+      planId: "pro",
+      interval: "monthly",
+      lookupKey: "pro_monthly",
+      trialDays: "7",
+      coupon: "",
+      currency: "USD",
+    };
+    await p.getCheckout("seti_1");
+  };
+  const scheduledSwitch = (p: StripeBillingProvider) =>
+    p.changePlan({
+      subscriptionId: "sub_1",
+      target: STARTER_M,
+      kind: "scheduled",
+      prorationDate: Date.now(),
+      expectedAmountDue: null,
+    });
+  const lastCreate = (m: ReturnType<typeof mockClient>) =>
+    (m.calls["subscriptions.create"].at(-1) as [Record<string, unknown>])[0];
+  const lastSchedule = (m: ReturnType<typeof mockClient>) =>
+    (
+      m.calls["subscriptionSchedules.update"].at(-1) as [
+        string,
+        { phases: Array<Record<string, unknown>> },
+      ]
+    )[1];
+
+  it.each([
+    [undefined, false],
+    ["", false],
+    ["false", false],
+    ["1", false],
+    ["yes", false],
+    ["true", true],
+    ["TRUE", true],
+    [" true ", true],
+  ])("STRIPE_AUTOMATIC_TAX=%j → %s", (v, on) => {
+    const env: Record<string, string> =
+      v === undefined ? {} : { STRIPE_AUTOMATIC_TAX: v };
+    expect(provider(env).p.automaticTax).toBe(on);
+  });
+
+  describe("off (the default)", () => {
+    it("preview: no Stripe Tax and no address sent, even with a region; tax 0, taxEnabled false, nothing pending", async () => {
+      const m = mockClient();
+      m.raw.invoices.createPreview = untaxed() as never;
+      const { p } = provider({}, m);
+      const q = await p.previewCheckout({
+        price: PRO_M,
+        discount: null,
+        region: TX,
+      });
+      const [args] = (m.raw.invoices.createPreview as jest.Mock).mock
+        .calls[0] as [Record<string, unknown>];
+      expect(args.automatic_tax).toEqual({ enabled: false });
+      expect(args).not.toHaveProperty("customer_details");
+      expect(q).toEqual({
+        currency: "USD",
+        subtotal: 5900,
+        discount: 590,
+        tax: 0,
+        total: 5310,
+        taxLabel: null,
+        taxPending: false,
+        taxEnabled: false,
+      });
+      const noRegion = await p.previewCheckout({
+        price: PRO_M,
+        discount: null,
+        region: null,
+      });
+      expect(noRegion).toMatchObject({ taxPending: false, taxEnabled: false });
+    });
+
+    it("preview never reports tax_unavailable; a failed preview is quote_unavailable (still no total)", async () => {
+      const m = mockClient();
+      m.raw.invoices.createPreview = jest.fn(() =>
+        Promise.reject(new Error("boom")),
+      ) as never;
+      const { p } = provider({}, m);
+      await expect(
+        p.previewCheckout({ price: PRO_M, discount: null, region: TX }),
+      ).rejects.toMatchObject({ response: { code: "quote_unavailable" } });
+    });
+
+    it("paid checkout and trial subscriptions are created without automatic tax", async () => {
+      const { p, m } = provider();
+      await paidCheckout(p);
+      expect(lastCreate(m).automatic_tax).toEqual({ enabled: false });
+      await startTrial(p);
+      expect(lastCreate(m)).toMatchObject({
+        trial_period_days: 7,
+        automatic_tax: { enabled: false },
+      });
+    });
+
+    it("scheduled switches state automatic_tax off on every phase", async () => {
+      const { p, m } = provider();
+      await scheduledSwitch(p);
+      expect(lastSchedule(m).phases.map((ph) => ph.automatic_tax)).toEqual([
+        { enabled: false },
+        { enabled: false },
+      ]);
+    });
+  });
+
+  describe("on (STRIPE_AUTOMATIC_TAX=true)", () => {
+    it("preview: Stripe Tax for the region, taxEnabled true; pending until there is a region", async () => {
+      const { p, m } = provider(ON);
+      const q = await p.previewCheckout({
+        price: PRO_M,
+        discount: null,
+        region: TX,
+      });
+      expect(m.calls["invoices.createPreview"][0][0]).toMatchObject({
+        automatic_tax: { enabled: true },
+        customer_details: {
+          address: { country: "US", state: "TX", postal_code: "78701" },
+        },
+      });
+      expect(q).toMatchObject({
+        tax: 438,
+        total: 5748,
+        taxEnabled: true,
+        taxPending: false,
+      });
+      const pending = await p.previewCheckout({
+        price: PRO_M,
+        discount: null,
+        region: null,
+      });
+      expect(pending).toMatchObject({ taxEnabled: true, taxPending: true });
+      expect(
+        (
+          m.calls["invoices.createPreview"].at(-1) as [Record<string, unknown>]
+        )[0].automatic_tax,
+      ).toEqual({ enabled: false });
+    });
+
+    it("paid checkout and trial subscriptions are created with automatic tax", async () => {
+      const { p, m } = provider(ON);
+      await paidCheckout(p);
+      expect(lastCreate(m).automatic_tax).toEqual({ enabled: true });
+      await startTrial(p);
+      expect(lastCreate(m)).toMatchObject({
+        trial_period_days: 7,
+        automatic_tax: { enabled: true },
+      });
+    });
+
+    it("scheduled switches state automatic_tax on every phase", async () => {
+      const { p, m } = provider(ON);
+      await scheduledSwitch(p);
+      expect(lastSchedule(m).phases.map((ph) => ph.automatic_tax)).toEqual([
+        { enabled: true },
+        { enabled: true },
+      ]);
+    });
+  });
+
+  it.each([
+    [{}, false],
+    [ON, true],
+  ])(
+    "retention discount rewrites a pending schedule with the configured automatic_tax (%j)",
+    async (env, on) => {
+      jest.useFakeTimers({
+        now: T * 1000,
+        doNotFake: [
+          "nextTick",
+          "setImmediate",
+          "setTimeout",
+          "setInterval",
+          "queueMicrotask",
+        ],
+      });
+      const m = mockClient();
+      const end = T + 30 * 86400;
+      m.raw.subscriptions.retrieve = jest.fn(() =>
+        Promise.resolve(
+          subObj({
+            schedule: "sub_sched_1",
+            discounts: [{ id: "di_ret", coupon: { id: "mc_retention_x" } }],
+          }),
+        ),
+      ) as never;
+      m.raw.subscriptionSchedules.retrieve = jest.fn(() =>
+        Promise.resolve({
+          id: "sub_sched_1",
+          status: "active",
+          phases: [
+            {
+              items: [{ price: "price_pro_monthly" }],
+              start_date: T,
+              end_date: end,
+              metadata: { planId: "pro" },
+            },
+            {
+              items: [{ price: { id: "price_starter_monthly" } }],
+              start_date: end,
+              end_date: end + 30 * 86400,
+              metadata: { planId: "starter" },
+            },
+          ],
+        }),
+      ) as never;
+      const { p } = provider(env, m);
+      await p.applyRetentionDiscount({
+        subscriptionId: "sub_1",
+        customerId: "cus_1",
+        mode: "percent_next_invoices",
+        percentOff: 50,
+        invoices: 2,
+      });
+      expect(lastSchedule(m).phases.map((ph) => ph.automatic_tax)).toEqual([
+        { enabled: on },
+        { enabled: on },
+      ]);
+      jest.useRealTimers();
+    },
+  );
 });
 
 describe("StripeBillingProvider — subscriptions and plan changes", () => {

@@ -29,6 +29,11 @@ export interface GoLiveDeps {
   sendTestEmail: ((to: string) => Promise<void>) | null;
   testEmailTo: string | null;
   taxState?: string;
+  /**
+   * STRIPE_AUTOMATIC_TAX on the live service. Off: the Stripe Tax
+   * registration check is skipped (no tax is charged); prices are still checked.
+   */
+  automaticTax: boolean;
 }
 
 const catalogPrices = () =>
@@ -166,6 +171,8 @@ export async function runGoLiveChecks(d: GoLiveDeps): Promise<Check[]> {
       await step(
         `Stripe Tax active with a ${d.taxState ?? "TX"} registration`,
         async () => {
+          if (!d.automaticTax)
+            return "skipped: automatic tax is off (STRIPE_AUTOMATIC_TAX), no tax is charged";
           const st = await s.tax.settings.retrieve();
           if (st.status !== "active") fail(`Stripe Tax status: ${st.status}`);
           const regs = (

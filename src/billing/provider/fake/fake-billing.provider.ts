@@ -421,6 +421,8 @@ export class FakeBillingProvider implements BillingProvider {
       total: taxable + t.tax,
       taxLabel: t.label,
       taxPending: !input.region,
+      // The fake simulates Stripe Tax being on.
+      taxEnabled: true,
     });
   }
 

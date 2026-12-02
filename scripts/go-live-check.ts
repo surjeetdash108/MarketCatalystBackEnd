@@ -27,6 +27,7 @@ import {
   stripeKeyPrefixInfo,
   usableStripeKey,
 } from "../src/billing/provider/stripe/stripe-key";
+import { automaticTaxEnabled } from "../src/billing/provider/stripe/stripe-tax";
 
 const arg = (n: string) =>
   process.argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
@@ -354,6 +355,7 @@ async function main() {
     stripeKeyPrefix: key ? key.slice(0, 8) : null,
     portalConfiguration:
       arg("portal") ?? serviceEnv("STRIPE_PORTAL_CONFIGURATION"),
+    automaticTax: automaticTaxEnabled(serviceEnv("STRIPE_AUTOMATIC_TAX")),
     sendTestEmail: emailKey
       ? (to) =>
           new SendGridEmailSender(emailKey).send({
