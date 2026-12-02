@@ -6,10 +6,12 @@ import { FirebaseAuthGuard } from "../common/firebase-auth.guard";
 /**
  * GET /market-data/market-sentiment — backs the Dashboard's Fear & Greed
  * card (the `market_sentiment/fear_greed` doc, scraped by `fear-greed-meter`;
- * our own index is `fear_greed_computed`). Triggers `fear-greed-meter` on demand
- * when stale/empty per decision #3a.
+ * our own index is `fear_greed_computed`). Asks for `fear-greed-meter` to be re-run when
+ * the last successful run is older than METER_STALE_MS. That only does anything on the
+ * worker: this controller is served by the live service, where no sync job is registered,
+ * so ensureFresh logs a warning there and the scheduler is the only thing that scrapes.
  */
-/** A scraped value this old is re-fetched on read (the scheduler normally does it first). */
+/** A run this old counts as stale on read. The scraper runs 09:30-16:00 ET on weekdays, so evenings and weekends are always past this. */
 const METER_STALE_MS = 4 * 60 * 60 * 1000;
 
 @Controller("market-data")
@@ -29,7 +31,7 @@ export class MarketSentimentController {
     "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
   )
   async marketSentiment() {
-    // The card's value is scraped (fear-greed-meter), every 4 hours.
+    // The card's value is scraped by fear-greed-meter, every 5 minutes in market hours.
     await this.marketData.ensureFresh("fear-greed-meter", METER_STALE_MS);
     const { market_sentiment } = await this.cached.get(["market_sentiment"]);
     return market_sentiment;
