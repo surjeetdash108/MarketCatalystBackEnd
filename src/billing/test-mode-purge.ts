@@ -84,3 +84,55 @@ export async function purgeTestModeBilling(
   }
   return { dryRun: opts.dryRun, deleted, usersReset };
 }
+
+/** Read/write of a user's custom claims (null = no sign-in account for that uid). */
+export interface PlanClaimStore {
+  get(uid: string): Promise<Record<string, unknown> | null>;
+  set(uid: string, claims: Record<string, unknown>): Promise<void>;
+}
+
+export interface PlanClaimResult {
+  dryRun: boolean;
+  /** Plan claim set (or would be set) to "none". */
+  reset: string[];
+  /** Already "none" or no plan claim: nothing to do. */
+  unchanged: string[];
+  /** No sign-in account for the uid. */
+  missing: string[];
+}
+
+/**
+ * Sets the `plan` custom claim to "none" for each purged subscriber, keeping
+ * every other claim (staff, admin…). Without this a purged user keeps a stale
+ * "pro"/"elite" claim, and firestore.rules (planAtLeast) would keep granting
+ * direct reads until their next billing event. Dry run writes nothing.
+ */
+export async function resetPlanClaims(
+  store: PlanClaimStore,
+  uids: string[],
+  opts: { dryRun: boolean },
+): Promise<PlanClaimResult> {
+  const out: PlanClaimResult = {
+    dryRun: opts.dryRun,
+    reset: [],
+    unchanged: [],
+    missing: [],
+  };
+  for (const uid of uids) {
+    const claims = await store.get(uid);
+    if (!claims) {
+      out.missing.push(uid);
+      continue;
+    }
+    if (claims.plan === undefined || claims.plan === NO_PLAN_CLAIM) {
+      out.unchanged.push(uid);
+      continue;
+    }
+    if (!opts.dryRun) await store.set(uid, { ...claims, plan: NO_PLAN_CLAIM });
+    out.reset.push(uid);
+  }
+  return out;
+}
+
+/** plans.registry NO_PLAN_ID; the value firestore.rules treats as "no plan". */
+const NO_PLAN_CLAIM = "none";

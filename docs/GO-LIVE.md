@@ -33,7 +33,7 @@ Guard rails (enforced in code, tested):
    - **Secret key:** click **Reveal test key** and copy the `sk_test_…` value. Don't paste it anywhere except the `read -rs` prompt below.
 3. **Developers → Webhooks → Add endpoint:**
    - Endpoint URL: `https://app.marketcatalyst.ai/api/billing/webhook`.
-   - Events (`STRIPE_EVENT_MAP` lists these, and the seed prints the same list): `checkout.session.completed`, `checkout.session.expired`, `setup_intent.succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`, `invoice.upcoming`, `charge.refunded`, `charge.dispute.created`.
+   - Events (`STRIPE_EVENT_MAP` lists these, and the seed prints the same list): `checkout.session.completed`, `checkout.session.expired`, `setup_intent.succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`, `invoice.upcoming`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`. API version: `2025-08-27.basil`.
    - Save, then **Signing secret → Reveal** and copy the `whsec_…` value.
 4. Do the test-mode dashboard settings in section 2 (Stripe Tax with a Texas registration, payment methods Card + Link, customer emails off).
 
@@ -113,7 +113,11 @@ npm run purge-test-billing -- --project=market-catalyst-502415 --database=mc-reg
 npm run purge-test-billing -- --project=market-catalyst-502415 --database=mc-regional --auth=gcloud --apply --confirm-production       # delete
 ```
 
-The script deletes only `livemode:false` records, and resets the billing fields on those users' docs to Free. Stripe's own test objects are cleared under Developers → **Delete all test data** in the dashboard.
+**Before the purge:** add every team member who should keep access to the staff list (Admin → Billing → **Staff**), using the exact email they sign in with. Staff need a verified email (Google sign-in counts). Staff access doesn't depend on any subscription, so they keep full access through the purge.
+
+`--database=mc-regional` is required: the script refuses to run without `--database`, because `(default)` is not where production data lives.
+
+The script deletes only `livemode:false` records, resets the billing fields on those users' docs to Free, and sets each purged subscriber's `plan` custom claim to `none` (other claims, such as `staff`, are kept). The dry run reports how many claims it would reset. Stripe's own test objects are cleared under Developers → **Delete all test data** in the dashboard.
 
 ---
 
@@ -193,7 +197,8 @@ Toggle **Test mode** on (top right) for everything below. Repeat it in live mode
 6. **Customer Portal:** created by the seed script (card update and invoice history only; cancelling and plan changes stay in our app so the retention offer runs).
 7. **Webhook:** Developers → Webhooks → **Add endpoint**.
    - URL: `https://app.marketcatalyst.ai/api/billing/webhook`
-   - Events (the seed script prints the same list): `checkout.session.completed`, `checkout.session.expired`, `setup_intent.succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`, `invoice.upcoming`, `charge.refunded`, `charge.dispute.created`.
+   - Events (the seed script prints the same list): `checkout.session.completed`, `checkout.session.expired`, `setup_intent.succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`, `invoice.upcoming`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed` (13 in all).
+   - **API version:** set the endpoint to `2025-08-27.basil`, the version the app is built against (`STRIPE_API_VERSION` in `stripe-billing.provider.ts`). An endpoint on a different version sends event payloads in a shape the handlers don't expect.
    - Copy the signing secret → `put_secret STRIPE_WEBHOOK_SECRET`.
 8. **Apple Pay / Google Pay domain:** the seed script registers `app.marketcatalyst.ai` (Settings → Payment method domains shows it).
 
@@ -243,6 +248,15 @@ unset STRIPE_SECRET_KEY
    - Set the offer: `export LAUNCH_PROMO_PREFIX=… LAUNCH_PROMO_PERCENT=…`.
    - Run it: `npx ts-node --transpile-only scripts/launch-migration.ts --project=$P --database=mc-regional`. That's a dry run; add `--apply --confirm-production [--send-emails]` to write.
 10. **Switch on:** Admin console → Feature flags → `SUBSCRIPTIONS_ENABLED` = on. No deploy is needed; switching it off is instant.
+
+### Security and access checklist (before taking live payments)
+
+- [ ] `OTP_TEST_CODE_ENABLED=false` on both services (the 000000 email code stops working):
+  `for S in market-catalyst-live market-catalyst-backend; do gcloud run services update $S --region us-central1 --project $P --update-env-vars OTP_TEST_CODE_ENABLED=false; done`
+- [ ] Admin MFA enrolled for `admin@marketcatalyst.ai` (Firebase Auth → TOTP), and its email verified.
+- [ ] `ADMIN_REQUIRE_MFA` and `ADMIN_REQUIRE_EMAIL_VERIFIED` overrides removed from both services (step 6). Only after MFA is enrolled, or the admin is locked out.
+- [ ] Staff list updated **before** the purge (section 0.6), with each person's exact sign-in email.
+- [ ] Test billing purged with `--database=mc-regional` (section 0.6): dry run first, then `--apply --confirm-production`.
 
 ---
 

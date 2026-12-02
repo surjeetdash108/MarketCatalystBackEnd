@@ -1,7 +1,8 @@
 import { FakeFirestore } from "../../test/support/fake-firestore";
 import type { Firestore } from "firebase-admin/firestore";
-import { purgeTestModeBilling } from "./test-mode-purge";
+import { purgeTestModeBilling, resetPlanClaims } from "./test-mode-purge";
 import { RestFirestore } from "../../scripts/lib/script-firestore";
+import { RestClaimStore } from "../../scripts/lib/script-auth";
 
 function seeded() {
   const fs = new FakeFirestore();
@@ -81,6 +82,87 @@ describe("RestFirestore batch delete", () => {
       writes: [
         { delete: "projects/p/databases/mc/documents/payments/in_test" },
       ],
+    });
+  });
+});
+
+describe("resetPlanClaims", () => {
+  const store = (initial: Record<string, Record<string, unknown> | null>) => {
+    const claims = { ...initial };
+    const writes: string[] = [];
+    return {
+      claims,
+      writes,
+      get: (uid: string) => Promise.resolve(claims[uid] ?? null),
+      set: (uid: string, c: Record<string, unknown>) => {
+        writes.push(uid);
+        claims[uid] = c;
+        return Promise.resolve();
+      },
+    };
+  };
+
+  it("sets plan to none, keeps staff/admin claims, skips none and missing accounts", async () => {
+    const s = store({
+      paid: { plan: "elite", staff: true, admin: true },
+      done: { plan: "none" },
+      bare: {},
+      gone: null,
+    });
+    const r = await resetPlanClaims(s, ["paid", "done", "bare", "gone"], {
+      dryRun: false,
+    });
+    expect(r).toEqual({
+      dryRun: false,
+      reset: ["paid"],
+      unchanged: ["done", "bare"],
+      missing: ["gone"],
+    });
+    expect(s.claims.paid).toEqual({ plan: "none", staff: true, admin: true });
+    expect(s.writes).toEqual(["paid"]);
+  });
+
+  it("dry run reports but writes nothing", async () => {
+    const s = store({ paid: { plan: "pro" } });
+    const r = await resetPlanClaims(s, ["paid"], { dryRun: true });
+    expect(r.reset).toEqual(["paid"]);
+    expect(s.writes).toEqual([]);
+    expect(s.claims.paid).toEqual({ plan: "pro" });
+  });
+});
+
+describe("RestClaimStore", () => {
+  const fake = (response: unknown) => {
+    const calls: Array<{ url: string; body: unknown }> = [];
+    const store = new RestClaimStore("p", "tok", (url, init) => {
+      calls.push({ url, body: JSON.parse(init?.body ?? "null") });
+      return Promise.resolve({
+        status: 200,
+        json: () => Promise.resolve(response),
+        text: () => Promise.resolve(""),
+      });
+    });
+    return { calls, store };
+  };
+
+  it("reads claims via accounts:lookup and returns null for an unknown uid", async () => {
+    const a = fake({
+      users: [{ customAttributes: '{"plan":"elite","staff":true}' }],
+    });
+    expect(await a.store.get("u1")).toEqual({ plan: "elite", staff: true });
+    expect(a.calls[0]).toEqual({
+      url: "https://identitytoolkit.googleapis.com/v1/projects/p/accounts:lookup",
+      body: { localId: ["u1"] },
+    });
+    expect(await fake({}).store.get("nobody")).toBeNull();
+  });
+
+  it("writes claims via accounts:update as a JSON string", async () => {
+    const a = fake({});
+    await a.store.set("u1", { plan: "none", staff: true });
+    expect(a.calls[0]).toEqual({
+      url: "https://identitytoolkit.googleapis.com/v1/projects/p/accounts:update",
+      body: { localId: "u1", customAttributes: '{"plan":"none","staff":true}' },
     });
   });
 });
