@@ -257,3 +257,10 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - market-catalyst-backend: 00356-77t → **00357-nb2**; market-catalyst-live: 00306-bsd → **00307-qh9**; premarket-job and history-backfill-job → same image `…market-catalyst-backend@sha256:08fe001754d369f908c9de665c9323a7fc30211547ae86e00608b4b97ee1dec5` (command unchanged).
 - No runtime change: the purge code is used only by scripts/purge-test-billing.ts (now requires --database and resets purged users' plan claim). Config unchanged (Stripe secrets :1, OTP off, STRIPE_LIVE_APPROVED unset).
 - Roll back: services → market-catalyst-backend-00356-77t / market-catalyst-live-00306-bsd; jobs → `…@sha256:cba0e309fcd3c85feb87a913ce3d84e96c85294745cb6c1e910f89ff87794a5b`.
+
+## 2026-12-03 — Stripe automatic tax optional, off by default (backend 727fa1a → prod 0910709; UI 4d0008d → prod 96ea3c2)
+
+- market-catalyst-live: 00307-qh9 → **00308-vcz**, image `…/market-catalyst-backend:prod-0910709` (built with Cloud Build from prod). Config unchanged: Stripe secrets :1, STRIPE_LIVE_APPROVED unset, STRIPE_AUTOMATIC_TAX unset (= off), OTP off.
+- Worker and jobs NOT redeployed (they never create checkouts or subscriptions): worker 00357-nb2, jobs `…@sha256:08fe0017…`.
+- UI (hosting, site marketcatalyst): release 5e4295a0304c9e4b → **bb3e5ecdb1f37dee** (fresh build of prod 96ea3c2, pk_test_; tax lines only when the preview says taxEnabled).
+- Roll back: `gcloud run services update-traffic market-catalyst-live --to-revisions=market-catalyst-live-00307-qh9=100`; UI: re-release version 5e4295a0304c9e4b (POST …/sites/marketcatalyst/releases?versionName=sites/marketcatalyst/versions/5e4295a0304c9e4b).
