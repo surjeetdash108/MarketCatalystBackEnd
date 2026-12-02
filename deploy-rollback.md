@@ -234,3 +234,20 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - Backend 03d09ab: worker `market-catalyst-backend-00353-jvx`, live `market-catalyst-live-00304-f2f`; premarket-job and history-backfill-job on `…@sha256:4ff7487c59df6f599200748770e81ca8b550c389eb08a1faac3bd33e0ad183a0`. support@ → info@ in all 8 HTML templates; trial-started email drops every "no card" mention and keeps "No automatic charge."
 - UI 9c2e0ca (hosting): one "Cancel anytime. No questions asked." above the Monthly/Annual toggle (none under the Subscribe buttons); Chart Notes removed from the profile menu (page still at /menu/notes).
 - Rollback: worker 00352-d5r, live 00303-9pw, jobs `…@sha256:de65b4b7185763dbadb467020a9d88dd4e0edb8489e079570531b33a1b9370d5`; UI: redeploy a build from 2ae10bf.
+
+## 2026-12-02 — Stripe cutover step 0: OTP test code off, Stripe secrets pinned to v1
+
+- market-catalyst-live: 00304-f2f → **00305-f74** (OTP_TEST_CODE_ENABLED=false; STRIPE_SECRET_KEY:1, STRIPE_WEBHOOK_SECRET:1 instead of :latest)
+- market-catalyst-backend: 00354-z6f → **00355-pmp** (same)
+- No behaviour change: v1 is what :latest resolved to. Pinned so adding the live secret versions can't be picked up by a cold start.
+- Roll back: don't route to 00304-f2f / 00354-z6f once live secret versions exist (they read :latest). Use 00305-f74 / 00355-pmp.
+
+## 2026-12-03 — Stripe restricted-key support (backend 2a0accc, branch fix/stripe-restricted-keys)
+
+- market-catalyst-backend: 00355-pmp → **00356-77t**; market-catalyst-live: 00305-f74 → **00306-bsd**. Both on `…market-catalyst-backend@sha256:cba0e309fcd3c85feb87a913ce3d84e96c85294745cb6c1e910f89ff87794a5b`.
+- Config unchanged: STRIPE_SECRET_KEY:1 / STRIPE_WEBHOOK_SECRET:1, OTP_TEST_CODE_ENABLED=false, STRIPE_LIVE_APPROVED unset. Still the sandbox sk_test_ key — no billing behaviour change.
+- Code: rk_test_/rk_live_ accepted; live/test decided in stripe-key.ts; unknown key formats refused; STRIPE_LIVE_APPROVED covers rk_live_; go-live-check reads the pinned secret version exactly.
+- Merged into prod as ed2db62 (merge of 2a0accc; same tree as the deployed image).
+- premarket-job and history-backfill-job: `…@sha256:4ff7487c59df6f599200748770e81ca8b550c389eb08a1faac3bd33e0ad183a0` → `…@sha256:cba0e309…` (command unchanged: node dist/job-entry.js). This also brings the jobs up to the fear-greed change (#44) the worker already had.
+- UI and website: no undeployed prod changes, not redeployed.
+- Roll back: `gcloud run services update-traffic market-catalyst-live --to-revisions=market-catalyst-live-00305-f74=100` and the same for market-catalyst-backend → 00355-pmp (both pinned to :1). Never 00304-f2f / 00354-z6f. Jobs: `gcloud run jobs update <job> --image …@sha256:4ff7487c59df6f599200748770e81ca8b550c389eb08a1faac3bd33e0ad183a0`.
