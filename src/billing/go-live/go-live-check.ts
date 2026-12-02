@@ -1,6 +1,7 @@
 import type Stripe from "stripe";
 import { PLAN_DEFINITIONS } from "../../plans/plans.registry";
 import { STRIPE_WEBHOOK_EVENTS } from "../provider/stripe/stripe-billing.provider";
+import { stripeKeyPrefixInfo } from "../provider/stripe/stripe-key";
 
 /**
  * Go-live readiness (scripts/go-live-check.ts). Read-only: it changes nothing
@@ -85,9 +86,12 @@ export async function runGoLiveChecks(d: GoLiveDeps): Promise<Check[]> {
   } else {
     out.push(
       await step(`Stripe reachable in ${d.mode} mode`, async () => {
-        const want = d.mode === "live" ? "sk_live_" : "sk_test_";
-        if (!d.stripeKeyPrefix?.startsWith(want))
-          fail(`the key is not a ${d.mode}-mode secret key`);
+        const key = stripeKeyPrefixInfo(d.stripeKeyPrefix);
+        if (!key)
+          fail(
+            "the key is not a recognised Stripe key (sk_test_, rk_test_, sk_live_ or rk_live_)",
+          );
+        if (key.mode !== d.mode) fail(`the key is not a ${d.mode}-mode key`);
         const bal = await s.balance.retrieve();
         if (bal.livemode !== (d.mode === "live"))
           fail(`Stripe reports livemode=${bal.livemode}`);

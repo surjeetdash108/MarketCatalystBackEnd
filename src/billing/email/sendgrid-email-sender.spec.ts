@@ -160,6 +160,17 @@ describe("email provider selection and readiness", () => {
     ).toBe(true);
   });
 
+  it("email readiness: a Stripe test key (secret or restricted) counts as test mode; live and unrecognised keys don't", () => {
+    const ready = (key: string) =>
+      emailDeliveryReady(configOf({ ...PROD, STRIPE_SECRET_KEY: key }));
+    expect(ready("sk_test_abc")).toBe(true);
+    expect(ready("rk_test_abc")).toBe(true);
+    expect(ready("sk_live_abc")).toBe(false);
+    expect(ready("rk_live_abc")).toBe(false);
+    expect(ready("pk_test_abc")).toBe(false);
+    expect(ready("rk_test_abc\n")).toBe(false);
+  });
+
   it("production: paid checkout opens without SendGrid (Firebase verifies email, Stripe sends billing emails)", async () => {
     const env = { ...PROD, SUBSCRIPTIONS_ENABLED: "true" };
     const fb = {

@@ -7,6 +7,7 @@ import { FirebaseAdminService } from "../../common/firebase-admin.provider";
 import { BILLING_PROVIDER, type BillingProvider } from "./billing-provider";
 import { FakeBillingProvider } from "./fake/fake-billing.provider";
 import { StripeBillingProvider } from "./stripe/stripe-billing.provider";
+import { usableStripeKey } from "./stripe/stripe-key";
 
 export type ConfiguredProvider = "fake" | "stripe" | "none";
 
@@ -60,19 +61,21 @@ export function createBillingProvider(
     // No usable key → no provider: paid plans show "launching soon" rather than
     // a checkout that fails. (Keys come from Secret Manager; never logged.)
     const key = String(config.get("STRIPE_SECRET_KEY", "") ?? "");
-    if (!/^sk_(test|live)_/.test(key) || key.includes("PLACEHOLDER")) {
+    const info = usableStripeKey(key);
+    if (!info) {
       new Logger("BillingProvider").error(
-        "BILLING_PROVIDER=stripe but STRIPE_SECRET_KEY is missing or not a Stripe secret key: paid plans stay unavailable.",
+        "BILLING_PROVIDER=stripe but STRIPE_SECRET_KEY is missing or not a recognised Stripe key (sk_test_, rk_test_, sk_live_ or rk_live_): paid plans stay unavailable.",
       );
       return null;
     }
-    // Live keys need an explicit, separate approval; until then only test-mode
-    // keys run (the staff checkout preview). Refusing at startup means a live
-    // key pasted into the wrong secret can never take real payments.
-    if (key.startsWith("sk_live_") && !stripeLiveApproved(config)) {
+    // Live keys (secret or restricted) need an explicit, separate approval;
+    // until then only test-mode keys run (the staff checkout preview).
+    // Refusing at startup means a live key pasted into the wrong secret can
+    // never take real payments.
+    if (info.mode === "live" && !stripeLiveApproved(config)) {
       throw new Error(
         "FATAL: STRIPE_SECRET_KEY is a live-mode key but STRIPE_LIVE_APPROVED is not 'true'. " +
-          "Use a test-mode key (sk_test_…) or set STRIPE_LIVE_APPROVED=true once live payments are approved.",
+          "Use a test-mode key (sk_test_… or rk_test_…) or set STRIPE_LIVE_APPROVED=true once live payments are approved.",
       );
     }
     return new StripeBillingProvider(config);

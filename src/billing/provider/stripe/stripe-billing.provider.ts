@@ -32,6 +32,7 @@ import type {
   RetentionDiscountInput,
   ProviderChangeKind,
 } from "../types";
+import { stripeKeyMode, usableStripeKey } from "./stripe-key";
 
 /**
  * StripeBillingProvider — selected with BILLING_PROVIDER=stripe.
@@ -171,25 +172,38 @@ export class StripeBillingProvider implements BillingProvider {
   private readonly priceIds = new Map<string, string>();
   private readonly priceKeys = new Map<string, string>();
 
+  private readonly injectedClient: boolean;
+
   /** `client` is for tests; production builds it from STRIPE_SECRET_KEY on first use. */
   constructor(
     private readonly config: ConfigService,
     client?: Stripe,
   ) {
     this.client = client ?? null;
+    this.injectedClient = !!client;
   }
 
-  /** Live mode only with an sk_live_ key (refused at startup unless STRIPE_LIVE_APPROVED). */
+  /**
+   * Live mode with an sk_live_ or rk_live_ key (refused at startup unless
+   * STRIPE_LIVE_APPROVED); test mode with sk_test_ or rk_test_. Every billing
+   * record and the webhook mode check depend on it, so a key in any other
+   * format throws instead of being guessed. (The factory never builds a
+   * provider with such a key; only a unit test's injected client runs keyless.)
+   */
   get livemode(): boolean {
-    return String(this.config.get("STRIPE_SECRET_KEY", "") ?? "").startsWith(
-      "sk_live_",
+    const key = String(this.config.get("STRIPE_SECRET_KEY", "") ?? "");
+    const mode = stripeKeyMode(key);
+    if (mode) return mode === "live";
+    if (!key && this.injectedClient) return false;
+    throw new Error(
+      "STRIPE_SECRET_KEY is not a recognised Stripe key (sk_test_, rk_test_, sk_live_ or rk_live_): billing mode is unknown",
     );
   }
 
   private get stripe(): Stripe {
     if (!this.client) {
       const key = String(this.config.get("STRIPE_SECRET_KEY", "") ?? "");
-      if (!key || key.includes("PLACEHOLDER"))
+      if (!usableStripeKey(key))
         throw new Error("STRIPE_SECRET_KEY is not configured");
       this.client = new Stripe(key, {
         apiVersion: STRIPE_API_VERSION,
@@ -1919,8 +1933,10 @@ export class StripeBillingProvider implements BillingProvider {
     }
     let type = STRIPE_EVENT_MAP[e.type];
     if (!type) return null;
-    // A test-mode event never changes live state, and vice versa.
-    if (e.livemode !== this.livemode) return null;
+    // A test-mode event never changes live state, and vice versa; an event
+    // without a boolean livemode is never trusted either way.
+    if (typeof e.livemode !== "boolean" || e.livemode !== this.livemode)
+      return null;
     const obj = e.data.object as unknown as Record<string, unknown> & {
       id: string;
       object: string;
