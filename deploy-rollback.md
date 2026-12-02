@@ -251,3 +251,9 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - premarket-job and history-backfill-job: `…@sha256:4ff7487c59df6f599200748770e81ca8b550c389eb08a1faac3bd33e0ad183a0` → `…@sha256:cba0e309…` (command unchanged: node dist/job-entry.js). This also brings the jobs up to the fear-greed change (#44) the worker already had.
 - UI and website: no undeployed prod changes, not redeployed.
 - Roll back: `gcloud run services update-traffic market-catalyst-live --to-revisions=market-catalyst-live-00305-f74=100` and the same for market-catalyst-backend → 00355-pmp (both pinned to :1). Never 00304-f2f / 00354-z6f. Jobs: `gcloud run jobs update <job> --image …@sha256:4ff7487c59df6f599200748770e81ca8b550c389eb08a1faac3bd33e0ad183a0`.
+
+## 2026-12-03 — Purge script fixes (backend 6e57732, merged as 932a751)
+
+- market-catalyst-backend: 00356-77t → **00357-nb2**; market-catalyst-live: 00306-bsd → **00307-qh9**; premarket-job and history-backfill-job → same image `…market-catalyst-backend@sha256:08fe001754d369f908c9de665c9323a7fc30211547ae86e00608b4b97ee1dec5` (command unchanged).
+- No runtime change: the purge code is used only by scripts/purge-test-billing.ts (now requires --database and resets purged users' plan claim). Config unchanged (Stripe secrets :1, OTP off, STRIPE_LIVE_APPROVED unset).
+- Roll back: services → market-catalyst-backend-00356-77t / market-catalyst-live-00306-bsd; jobs → `…@sha256:cba0e309fcd3c85feb87a913ce3d84e96c85294745cb6c1e910f89ff87794a5b`.
