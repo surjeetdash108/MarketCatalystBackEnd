@@ -106,6 +106,7 @@ const deps = (over: Partial<GoLiveDeps> = {}): GoLiveDeps => ({
   portalConfiguration: "bpc_1",
   sendTestEmail: () => Promise.resolve(),
   testEmailTo: "ops@example.com",
+  automaticTax: true,
   ...over,
 });
 
@@ -186,6 +187,73 @@ describe("go-live readiness check", () => {
     const step = c.find((x) => x.name.startsWith("Stripe reachable"));
     expect(step?.ok).toBe(false);
     expect(step?.detail).toMatch(why);
+  });
+
+  describe("automatic tax off (STRIPE_AUTOMATIC_TAX)", () => {
+    const noTax = () => {
+      const calls: string[] = [];
+      const s = stripeMock({
+        tax: {
+          settings: {
+            retrieve: () => (
+              calls.push("settings"),
+              Promise.resolve({ status: "pending" })
+            ),
+          },
+          registrations: {
+            list: () => (
+              calls.push("registrations"),
+              Promise.resolve({ data: [] })
+            ),
+          },
+        },
+      });
+      return { s, calls };
+    };
+
+    it("skips the Stripe Tax registration check without calling Stripe Tax", async () => {
+      const { s, calls } = noTax();
+      const c = await runGoLiveChecks(deps({ stripe: s, automaticTax: false }));
+      expect(c.find((x) => x.name.startsWith("Stripe Tax"))).toMatchObject({
+        ok: true,
+        detail: expect.stringMatching(
+          /^skipped: automatic tax is off/,
+        ) as unknown,
+      });
+      expect(calls).toEqual([]);
+      expect(c.every((x) => x.ok)).toBe(true);
+    });
+
+    it("still validates the seeded Prices (amount and exclusive tax behaviour)", async () => {
+      const bad = stripeMock({
+        prices: {
+          list: () =>
+            Promise.resolve({
+              data: [
+                {
+                  unit_amount: 1,
+                  currency: "usd",
+                  recurring: { interval: "month" },
+                  tax_behavior: "inclusive",
+                },
+              ],
+            }),
+        },
+      });
+      const c = await runGoLiveChecks(
+        deps({ stripe: bad, automaticTax: false }),
+      );
+      expect(
+        c.find((x) => x.name === "Seeded Prices match the catalog")?.ok,
+      ).toBe(false);
+    });
+
+    it("with automatic tax on, an inactive Stripe Tax without a registration still fails", async () => {
+      const { s, calls } = noTax();
+      const c = await runGoLiveChecks(deps({ stripe: s, automaticTax: true }));
+      expect(c.find((x) => x.name.startsWith("Stripe Tax"))?.ok).toBe(false);
+      expect(calls).toContain("settings");
+    });
   });
 
   it("a Price that doesn't match the catalog fails", async () => {

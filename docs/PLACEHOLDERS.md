@@ -16,8 +16,9 @@ Generated from the checker's output on 2026-11-10 (updated for go-live; see docs
 | STRIPE_PAYMENT_METHOD_TYPES / NEXT_PUBLIC_STRIPE_PAYMENT_METHOD_TYPES | `card,link` (default) | Same list on backend and UI; add `paypal` only if the account supports it; never crypto/UPI | `MarketCatalystBackEnd/.env.example`, `MarketCatalystUI/.env.example` | Plain config | staging, production |
 | Price lookup keys / ids | `price_starter_monthly_PLACEHOLDER` … | Real Price ids printed by the seed script; the app resolves Prices by lookup key (starter_monthly … elite_annual from plans.registry), so ids are reference only | `MarketCatalystBackEnd/.env.example:25` | Plain config (reference) | staging, production |
 | Webhook URL | — | Register `https://app.marketcatalyst.ai/api/billing/webhook` (staging: the stage host) in Stripe with the events listed in stripe-billing.provider.ts | `MarketCatalystBackEnd/.env.example:23`, `MarketCatalystBackEnd/src/billing/provider/stripe/stripe-billing.provider.ts` (STRIPE_EVENT_MAP) | Stripe dashboard setting | staging, production |
-| STRIPE_PRODUCT_TAX_CODE | `__PLACEHOLDER__` | Stripe product tax code for SaaS (to confirm with tax counsel) set on the Products by the seed script | `MarketCatalystBackEnd/.env.example`, `MarketCatalystBackEnd/scripts/stripe-seed.ts` | Plain config (seed run) | staging, production |
-| Stripe Tax registration (Texas) | — (not set) | Register for sales tax collection in Texas in Stripe Tax (Dashboard → Tax → Registrations) before taking live payments; add other states as nexus requires | Stripe dashboard; `MarketCatalystBackEnd/src/billing/provider/stripe/stripe-billing.provider.ts` (previewCheckout/createCheckout automatic_tax TODOs) | Stripe dashboard setting | production |
+| STRIPE_AUTOMATIC_TAX | `false` (default) | `true` turns on Stripe Tax for checkouts, trials and scheduled switches; anything else is off. Launch runs with it off (approved): no tax calculated or charged | `MarketCatalystBackEnd/.env.example`, `MarketCatalystBackEnd/src/billing/provider/stripe/stripe-tax.ts` | Plain config | production (only when enabling tax) |
+| STRIPE_PRODUCT_TAX_CODE | — (unset while tax is off) | Stripe product tax code for SaaS (to confirm with tax counsel), set on the Products by the seed script. Required only when STRIPE_AUTOMATIC_TAX=true; ignored otherwise | `MarketCatalystBackEnd/.env.example`, `MarketCatalystBackEnd/scripts/stripe-seed.ts` | Plain config (seed run) | when enabling tax |
+| Stripe Tax registration (Texas) | — (not set) | Needed only when STRIPE_AUTOMATIC_TAX=true: register for sales tax collection in Texas in Stripe Tax (Dashboard → Tax → Registrations); add other states as nexus requires | Stripe dashboard | Stripe dashboard setting | when enabling tax |
 | FAKE_BILLING_WEBHOOK_SECRET | `__PLACEHOLDER__` | Any random string for the fake provider (dev/staging); unset = random per boot | `MarketCatalystBackEnd/.env.example:16` | Secret (staging only) | local, staging |
 
 ## Email
@@ -68,13 +69,11 @@ Generated from the checker's output on 2026-11-10 (updated for go-live; see docs
 - `MarketCatalystBackEnd/scripts/launch-migration.ts:51` [env-default] const prefix = process.env.LAUNCH_PROMO_PREFIX ?? "LAUNCH_PLACEHOLDER";
 - `MarketCatalystBackEnd/scripts/launch-migration.ts:52` [env-default] const percentRaw = process.env.LAUNCH_PROMO_PERCENT ?? "__PLACEHOLDER__";
 - `MarketCatalystBackEnd/scripts/launch-migration.ts:91` [env-default] excludeEmails: [process.env.ADMIN_EMAIL ?? "admin@example.com"],
-- `MarketCatalystBackEnd/scripts/stripe-seed.ts:54` [env-default] const taxCode = process.env.STRIPE_PRODUCT_TAX_CODE ?? "__PLACEHOLDER__";
 - `MarketCatalystBackEnd/.env.example:3` [env-template] # never in this file or in deploy/*.yaml. Every value containing PLACEHOLDER (or an
 - `MarketCatalystBackEnd/.env.example:16` [env-template] FAKE_BILLING_WEBHOOK_SECRET=__PLACEHOLDER__
 - `MarketCatalystBackEnd/.env.example:19` [env-template] STRIPE_SECRET_KEY=__PLACEHOLDER__
 - `MarketCatalystBackEnd/.env.example:20` [env-template] STRIPE_WEBHOOK_SECRET=__PLACEHOLDER__
 - `MarketCatalystBackEnd/.env.example:21` [env-template] STRIPE_PORTAL_CONFIGURATION=bpc_PLACEHOLDER
-- `MarketCatalystBackEnd/.env.example:30` [env-template] STRIPE_PRODUCT_TAX_CODE=__PLACEHOLDER__
 - `MarketCatalystBackEnd/.env.example:33` [env-template] # scripts/stripe-seed.ts for reference: price_starter_monthly_PLACEHOLDER etc.
 - `MarketCatalystBackEnd/.env.example:39` [env-template] EMAIL_PROVIDER_API_KEY=__PLACEHOLDER__
 - `MarketCatalystBackEnd/.env.example:40` [env-template] EMAIL_FROM_NAME="MarketCatalyst [PLACEHOLDER]"
