@@ -1,6 +1,7 @@
 import { Logger, type FactoryProvider } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { isProductionProject } from "../../common/environment";
+import { stripeKeyMode } from "../provider/stripe/stripe-key";
 import {
   ConsoleEmailSender,
   EMAIL_SENDER,
@@ -28,7 +29,7 @@ export function sendGridConfigured(config: ConfigService): boolean {
  */
 export function emailDeliveryReady(config: ConfigService): boolean {
   const stripeKey = String(config.get("STRIPE_SECRET_KEY", "") ?? "");
-  const isTestStripe = stripeKey.startsWith("sk_test_");
+  const isTestStripe = stripeKeyMode(stripeKey) === "test";
   return sendGridConfigured(config) || !isProductionProject(config) || isTestStripe;
 }
 

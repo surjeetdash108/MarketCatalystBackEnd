@@ -903,6 +903,64 @@ describe("StripeBillingProvider — webhooks", () => {
     ).not.toBeNull();
   });
 
+  it.each([
+    ["sk_test_x", false],
+    ["rk_test_x", false],
+    ["sk_live_x", true],
+    ["rk_live_x", true],
+  ])("key %s → livemode %s", (key, live) => {
+    expect(provider({ STRIPE_SECRET_KEY: key }).p.livemode).toBe(live);
+  });
+
+  it.each(["pk_live_x", "whsec_x", "sk_prod_x", "rk_live_x\n", " sk_test_x"])(
+    "an unrecognised configured key (%j) throws instead of guessing a mode",
+    (key) => {
+      const { p } = provider({ STRIPE_SECRET_KEY: key });
+      expect(() => p.livemode).toThrow(/not a recognised Stripe key/);
+    },
+  );
+
+  it("a restricted live key (rk_live_) accepts live webhooks and ignores test ones; rk_test_ the reverse", async () => {
+    const sub = () => ev("customer.subscription.updated", subObj());
+    const liveEv = signed({ ...sub(), livemode: true });
+    const testEv = signed(sub());
+    const live = provider({ STRIPE_SECRET_KEY: "rk_live_x" });
+    expect(
+      await live.p.parseEvent(liveEv.payload, liveEv.header),
+    ).toMatchObject({
+      type: "subscription.updated",
+      data: { subscriptionId: "sub_1", uid: "u1" },
+    });
+    expect(await live.p.parseEvent(testEv.payload, testEv.header)).toBeNull();
+    const test = provider({ STRIPE_SECRET_KEY: "rk_test_x" });
+    expect(
+      await test.p.parseEvent(testEv.payload, testEv.header),
+    ).not.toBeNull();
+    expect(await test.p.parseEvent(liveEv.payload, liveEv.header)).toBeNull();
+  });
+
+  it("an event without a boolean livemode is ignored in both modes", async () => {
+    const sub = () => ev("customer.subscription.updated", subObj());
+    for (const key of ["rk_live_x", "sk_test_x"]) {
+      const { p } = provider({ STRIPE_SECRET_KEY: key });
+      for (const bad of [undefined, null, "true", "false", 1, 0]) {
+        const e = signed({ ...sub(), livemode: bad });
+        expect(await p.parseEvent(e.payload, e.header)).toBeNull();
+      }
+    }
+  });
+
+  it("an unrecognised configured key rejects webhooks instead of processing them in a guessed mode", async () => {
+    const e = signed({
+      ...ev("customer.subscription.updated", subObj()),
+      livemode: true,
+    });
+    const { p } = provider({ STRIPE_SECRET_KEY: "pk_live_x" });
+    await expect(p.parseEvent(e.payload, e.header)).rejects.toThrow(
+      /not a recognised Stripe key/,
+    );
+  });
+
   it("events we don't use are ignored; the endpoint subscribes to exactly the mapped list", async () => {
     const { p } = provider();
     const { payload, header } = signed(

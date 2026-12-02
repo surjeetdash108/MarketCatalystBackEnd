@@ -4,7 +4,8 @@
  *
  *   STRIPE_SECRET_KEY=sk_test_... STRIPE_PRODUCT_TAX_CODE=txcd_... \
  *     npx ts-node --transpile-only scripts/stripe-seed.ts [--dry-run]
- *   (live mode additionally needs --live --confirm-live and an sk_live_ key)
+ *   (live mode additionally needs --live --confirm-live and an sk_live_ or rk_live_ key;
+ *    a restricted key needs Products, Prices, Customer Portal and Payment Method Domains: Write)
  *
  * Creates, matched by metadata / lookup key:
  *   - one Product per paid plan (metadata.planId) with the SaaS tax code
@@ -20,6 +21,7 @@ import {
   STRIPE_API_VERSION,
   STRIPE_WEBHOOK_EVENTS,
 } from "../src/billing/provider/stripe/stripe-billing.provider";
+import { assertSeedKeyConfirmed } from "../src/billing/provider/stripe/stripe-key";
 import { stripeSeedPlan } from "../src/billing/provider/stripe/stripe-seed-plan";
 
 async function main() {
@@ -37,17 +39,9 @@ async function main() {
       );
     return;
   }
-  const live = key.startsWith("sk_live_");
-  if (
-    live &&
-    !(
-      process.argv.includes("--live") && process.argv.includes("--confirm-live")
-    )
-  ) {
-    throw new Error(
-      "Live key detected: pass --live --confirm-live to seed live mode.",
-    );
-  }
+  // Live keys (sk_live_ or rk_live_) need --live --confirm-live; unrecognised
+  // key formats are refused rather than treated as test mode.
+  assertSeedKeyConfirmed(key, process.argv);
   const stripe = new Stripe(key, { apiVersion: STRIPE_API_VERSION });
   // Stripe Tax: the product tax code for SaaS (to confirm with tax counsel) and
   // automatic tax; tax registrations (Texas first) are set in the Stripe dashboard.

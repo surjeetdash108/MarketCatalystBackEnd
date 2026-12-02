@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { FakeFirestore } from "../../../../test/support/fake-firestore";
 import { AppClock } from "../../../common/app-clock";
@@ -542,6 +543,78 @@ describe("provider factory safety", () => {
       const approved = live({ STRIPE_LIVE_APPROVED: "true" });
       expect(approved).toBeInstanceOf(StripeBillingProvider);
       expect(approved?.livemode).toBe(true);
+    },
+  );
+  it.each([
+    ["production", "market-catalyst-502415"],
+    ["staging", "market-catalyst-stage"],
+  ])(
+    "refuses a restricted live key (rk_live_) at startup unless STRIPE_LIVE_APPROVED=true (%s)",
+    (_env, project) => {
+      const live = (extra: Record<string, string> = {}) =>
+        createBillingProvider(
+          cfg({
+            BILLING_PROVIDER: "stripe",
+            STRIPE_SECRET_KEY: "rk_live_x",
+            FIREBASE_PROJECT_ID: project,
+            ...extra,
+          }),
+          fb,
+          new AppClock(),
+        );
+      expect(() => live()).toThrow(/live-mode key but STRIPE_LIVE_APPROVED/);
+      expect(() => live({ STRIPE_LIVE_APPROVED: "false" })).toThrow();
+      expect(() => live({ STRIPE_LIVE_APPROVED: "1" })).toThrow();
+      const approved = live({ STRIPE_LIVE_APPROVED: "true" });
+      expect(approved).toBeInstanceOf(StripeBillingProvider);
+      expect(approved?.livemode).toBe(true);
+    },
+  );
+  it("a restricted test key (rk_test_) runs without approval and reports livemode:false", () => {
+    const p = createBillingProvider(
+      cfg({
+        BILLING_PROVIDER: "stripe",
+        STRIPE_SECRET_KEY: "rk_test_x",
+        FIREBASE_PROJECT_ID: "market-catalyst-502415",
+      }),
+      fb,
+      new AppClock(),
+    );
+    expect(p).toBeInstanceOf(StripeBillingProvider);
+    expect(p?.livemode).toBe(false);
+  });
+  it.each([
+    "pk_live_x",
+    "pk_test_x",
+    "whsec_x",
+    "sk_prod_x",
+    "SK_LIVE_x",
+    " rk_live_x",
+    "rk_live_x\n",
+    "rk_live_PLACEHOLDER",
+    "",
+  ])(
+    "an unrecognised key (%j) gives no provider — not a test or live guess — even when live is approved",
+    (key) => {
+      const error = jest
+        .spyOn(Logger.prototype, "error")
+        .mockImplementation(() => undefined);
+      expect(
+        createBillingProvider(
+          cfg({
+            BILLING_PROVIDER: "stripe",
+            STRIPE_SECRET_KEY: key,
+            STRIPE_LIVE_APPROVED: "true",
+            FIREBASE_PROJECT_ID: "market-catalyst-502415",
+          }),
+          fb,
+          new AppClock(),
+        ),
+      ).toBeNull();
+      expect(String(error.mock.calls[0]?.[0])).toMatch(
+        /not a recognised Stripe key/,
+      );
+      error.mockRestore();
     },
   );
   it("test-mode Stripe keys run in production (staff checkout preview) and report livemode:false", () => {
