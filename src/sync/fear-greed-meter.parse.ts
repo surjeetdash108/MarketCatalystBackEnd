@@ -83,3 +83,25 @@ export function parseMeterReading(html: string, now: number = Date.now()): Meter
     sourceUpdatedAt,
   };
 }
+
+/**
+ * True when the stored `fear_greed` doc already holds exactly this reading, so the
+ * job can skip the write. Compares what the card shows: the value, its session date
+ * and the four past readings. Never compares `sourceUpdatedAt` (the site restamps it
+ * on every refresh, changed number or not), `updatedAt` or `ourValue`. A doc that was
+ * not written by this scrape (the old computed index, or nothing) always counts as
+ * changed.
+ */
+export function isUnchangedReading(stored: Record<string, unknown> | null | undefined, r: MeterReading): boolean {
+  if (!stored || stored.method !== "scraped" || stored.source !== "feargreedmeter.com") return false;
+  const past = stored.past as Record<string, unknown> | undefined;
+  if (!past || typeof past !== "object") return false;
+  return (
+    stored.value === r.value &&
+    stored.asOfDate === r.asOfDate &&
+    past.previousClose === r.previousClose &&
+    past.oneWeekAgo === r.oneWeekAgo &&
+    past.oneMonthAgo === r.oneMonthAgo &&
+    past.oneYearAgo === r.oneYearAgo
+  );
+}
