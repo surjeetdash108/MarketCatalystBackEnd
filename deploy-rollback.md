@@ -277,3 +277,9 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - Backend 37df628: live **00311-9gz**, worker **00359-vqt**, premarket-job and history-backfill-job, all on `…/market-catalyst-backend@sha256:f58919740a6a044beeb8dc0da5b0d47c4db8ad19cc1ad12975ebfd4bffe1934b` (tag prod-37df628). New route `POST /api/admin/billing/promos/generate` (MC<percent><4 letters>, once, first-time only; retires the previous MC code for the same percent). Env and secrets unchanged.
 - UI 8093d9a (hosting): ef74f9ef42b48f4b → **e9c67973550b3dda**. Button "Pay $39" with no helper line; checkout shows staff the staff card and "launching soon" when paid plans are off; Choose Plan shows staff the staff card; Admin > Promos "Generate promo codes".
 - Roll back: live 00310-vm9, worker 00358-dm7, jobs `…@sha256:08fe001754d369f908c9de665c9323a7fc30211547ae86e00608b4b97ee1dec5`; UI: re-release ef74f9ef42b48f4b.
+
+## 2026-12-03 (evening, later) — LIVE PAYMENTS OPEN (approved by Likhith)
+
+- Firestore `feature_flags/default` (mc-regional): SUBSCRIPTIONS_ENABLED false → **true**, CHECKOUT_PREVIEW true → **false**. `/plans` now returns paidPlansAvailable: true. Env fallback on market-catalyst-live stays SUBSCRIPTIONS_ENABLED=false (used only if Firestore can't be read).
+- Promo code **MC90ERET** created (90% off, once, first-time customers only, all plans; doc promo_mc90eret_mx7qvnoi). The Stripe coupon is created on first use.
+- Close payments again: Admin > Feature flags, "Subscriptions & paid plans" OFF (or set flags.SUBSCRIPTIONS_ENABLED=false in that doc). Takes effect within ~15 s; no deploy.
