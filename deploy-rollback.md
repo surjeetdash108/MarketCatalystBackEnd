@@ -264,3 +264,16 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - Worker and jobs NOT redeployed (they never create checkouts or subscriptions): worker 00357-nb2, jobs `…@sha256:08fe0017…`.
 - UI (hosting, site marketcatalyst): release 5e4295a0304c9e4b → **bb3e5ecdb1f37dee** (fresh build of prod 96ea3c2, pk_test_; tax lines only when the preview says taxEnabled).
 - Roll back: `gcloud run services update-traffic market-catalyst-live --to-revisions=market-catalyst-live-00307-qh9=100`; UI: re-release version 5e4295a0304c9e4b (POST …/sites/marketcatalyst/releases?versionName=sites/marketcatalyst/versions/5e4295a0304c9e4b).
+
+## 2026-12-03 (later) — Live Stripe cutover: config, purge, live UI (no code changes)
+
+- market-catalyst-live: 00308-vcz → 00309-zss (Live Stripe secrets, STRIPE_LIVE_APPROVED=true) → **00310-vm9** (same, plus env fallback SUBSCRIPTIONS_ENABLED=false; Firestore `feature_flags/default` stays authoritative). Image unchanged `…:prod-0910709`.
+- Worker 00357-nb2 → **00358-dm7** (live worker key, live approval).
+- UI (hosting): bb3e5ecdb1f37dee → **ef74f9ef42b48f4b** (prod fa47951, pk_live_, live staff banner).
+- Roll back: don't use 00309-zss unless SUBSCRIPTIONS_ENABLED=false is kept (it doesn't have that fallback). Test mode: 00308-vcz / worker 00357-nb2 / UI bb3e5ecdb1f37dee.
+
+## 2026-12-03 (evening) — Generated promo codes, Pay button, staff never see plans (backend 37df628, UI 8093d9a)
+
+- Backend 37df628: live **00311-9gz**, worker **00359-vqt**, premarket-job and history-backfill-job, all on `…/market-catalyst-backend@sha256:f58919740a6a044beeb8dc0da5b0d47c4db8ad19cc1ad12975ebfd4bffe1934b` (tag prod-37df628). New route `POST /api/admin/billing/promos/generate` (MC<percent><4 letters>, once, first-time only; retires the previous MC code for the same percent). Env and secrets unchanged.
+- UI 8093d9a (hosting): ef74f9ef42b48f4b → **e9c67973550b3dda**. Button "Pay $39" with no helper line; checkout shows staff the staff card and "launching soon" when paid plans are off; Choose Plan shows staff the staff card; Admin > Promos "Generate promo codes".
+- Roll back: live 00310-vm9, worker 00358-dm7, jobs `…@sha256:08fe001754d369f908c9de665c9323a7fc30211547ae86e00608b4b97ee1dec5`; UI: re-release ef74f9ef42b48f4b.
