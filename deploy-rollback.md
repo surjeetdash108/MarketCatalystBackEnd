@@ -283,3 +283,9 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - Firestore `feature_flags/default` (mc-regional): SUBSCRIPTIONS_ENABLED false → **true**, CHECKOUT_PREVIEW true → **false**. `/plans` now returns paidPlansAvailable: true. Env fallback on market-catalyst-live stays SUBSCRIPTIONS_ENABLED=false (used only if Firestore can't be read).
 - Promo code **MC90ERET** created (90% off, once, first-time customers only, all plans; doc promo_mc90eret_mx7qvnoi). The Stripe coupon is created on first use.
 - Close payments again: Admin > Feature flags, "Subscriptions & paid plans" OFF (or set flags.SUBSCRIPTIONS_ENABLED=false in that doc). Takes effect within ~15 s; no deploy.
+
+## 2026-12-03 (night) — Admin console Promos tab; delete unused promo codes (backend 918b720, UI 69cf820)
+
+- Backend 918b720: live **00312-m97**, worker **00360-bcr**, premarket-job and history-backfill-job, all on `…/market-catalyst-backend@sha256:5879ab5a5d7616bc24b688b29127ecc21c64b0daa4266078cd2c6136e419ceae` (tag prod-918b720). New route `DELETE /api/admin/billing/promos/:id` (unused codes only; 409 promo_used otherwise).
+- UI 69cf820 (hosting): e9c67973550b3dda → **55eae8360fd96a9c**. Admin console > Promos (/admin/promos): number box + Generate, active codes with Copy / Deactivate / Delete, "Show inactive".
+- Roll back: live 00311-9gz, worker 00359-vqt, jobs `…@sha256:f58919740a6a044beeb8dc0da5b0d47c4db8ad19cc1ad12975ebfd4bffe1934b`; UI: re-release e9c67973550b3dda.
