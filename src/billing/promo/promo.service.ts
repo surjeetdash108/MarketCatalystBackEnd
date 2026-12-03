@@ -338,6 +338,28 @@ export class PromoService {
     return updated;
   }
 
+  /**
+   * Removes a code for good. Only a code nobody has used: a used code stays
+   * (deactivate it instead) so subscribers' billing history keeps its promo.
+   */
+  async remove(id: string): Promise<{ deleted: string }> {
+    const ref = this.col.doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) throw new NotFoundException("promo not found");
+    const promo = snap.data() as PromoCode;
+    if (promo.timesRedeemed > 0 || (await this.redemptions(id)).length > 0)
+      throw new ConflictException({
+        statusCode: 409,
+        code: "promo_used",
+        message:
+          "This code has been used, so it can't be deleted. Deactivate it instead.",
+      });
+    if (this.provider && promo.active)
+      await this.provider.deactivatePromotion(promo).catch(() => undefined);
+    await ref.delete();
+    return { deleted: promo.code };
+  }
+
   async list(): Promise<PromoCode[]> {
     const snap = await this.col.get();
     return snap.docs

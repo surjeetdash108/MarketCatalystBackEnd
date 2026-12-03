@@ -939,6 +939,11 @@ export const API_CATALOG = {
     summary: "Deactivates a promo code.",
     store: ["backend-only billing collections"],
   },
+  "DELETE /api/admin/billing/promos/:id": {
+    summary:
+      "Deletes a promo code nobody has used (409 promo_used otherwise: deactivate it instead).",
+    store: ["backend-only billing collections"],
+  },
   "GET /api/admin/billing/promos/:id/redemptions": {
     summary: "Who redeemed a promo code.",
     store: ["backend-only billing collections"],

@@ -239,6 +239,44 @@ describe("PromoService: generated codes", () => {
     expect(r.created[0].code).toBe("MC25CCCC");
   });
 
+  it("deletes an unused code, active or not", async () => {
+    const { promos } = setup();
+    const { created } = await promos.generate(
+      [75],
+      { retirePrevious: false },
+      null,
+      draws(0, 1, 2, 3),
+    );
+    expect(await promos.remove(created[0].id)).toEqual({ deleted: "MC75ABCD" });
+    expect(await promos.list()).toEqual([]);
+    const off = await promos.create(
+      { code: "OLD10", percentOff: 10, duration: "once" },
+      null,
+    );
+    await promos.deactivate(off.id);
+    await promos.remove(off.id);
+    expect(await promos.get(off.id)).toBeNull();
+    await expect(promos.remove("nope")).rejects.toThrow("promo not found");
+  });
+
+  it("refuses to delete a used code (deactivate instead)", async () => {
+    const { promos, firebase } = setup();
+    const p = await promos.create(
+      { code: "USED50", percentOff: 50, duration: "once" },
+      null,
+    );
+    await firebase.firestore
+      .collection("promo_redemptions")
+      .doc("r1")
+      .set({
+        promoId: p.id,
+        uid: "u1",
+        redeemedAt: new Date(T0).toISOString(),
+      });
+    await expect(promos.remove(p.id)).rejects.toBeInstanceOf(ConflictException);
+    expect((await promos.get(p.id))?.active).toBe(true);
+  });
+
   it("rejects bad percent lists", async () => {
     const { promos } = setup();
     await expect(

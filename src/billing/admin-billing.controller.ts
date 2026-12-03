@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Inject,
@@ -180,6 +181,12 @@ export class AdminBillingController {
   @HttpCode(200)
   deactivatePromo(@Param("id") id: string) {
     return this.promos.deactivate(id);
+  }
+
+  @Delete("promos/:id")
+  @HttpCode(200)
+  deletePromo(@Param("id") id: string) {
+    return this.promos.remove(id);
   }
 
   @Get("promos/:id/redemptions")
