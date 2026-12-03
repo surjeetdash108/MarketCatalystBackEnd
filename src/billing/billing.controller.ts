@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  Optional,
   Body,
   Controller,
   Get,
@@ -36,7 +37,11 @@ import { ReferralClaimDto,
   PromoPreviewDto,
 } from "./billing.dto";
 import { RetentionService } from "./retention/retention.service";
-import { ReferralService } from "./referral/referral.service";
+import {
+  REFERRAL_CURRENCY,
+  REFERRAL_FRIEND_CREDIT,
+  ReferralService,
+} from "./referral/referral.service";
 import { PromoService } from "./promo/promo.service";
 import { AuthToken, type AuthTokenInfo } from "../common/auth-token";
 import { StaffAccessService } from "../account/staff-access.service";
@@ -82,7 +87,8 @@ export class BillingController {
 
   /**
    * A new user who signed up from a referral link: attribute them to the
-   * referrer. Both get credit after the new user's first payment.
+   * referrer. The new user gets $25 of credits for their first purchase; the
+   * referrer gets $25 credit after that first payment.
    */
   @Post("referral/claim")
   @HttpCode(200)
@@ -321,7 +327,32 @@ export class BillingController {
  */
 @Controller("api/billing")
 export class SignupPromoController {
-  constructor(private readonly promos: PromoService) {}
+  constructor(
+    private readonly promos: PromoService,
+    @Optional() private readonly referrals?: ReferralService,
+  ) {}
+
+  /**
+   * Referral code on the signup page, before the account exists: only says
+   * whether the code is a real one (shows "$25 off on first purchase").
+   * Same per-IP budget as the promo check. Who owns the code is never
+   * returned; first-time and self-referral rules apply when it is claimed.
+   */
+  @Public("signup page referral code check, before sign-in; rate limited per IP")
+  @Post("signup/referral")
+  @HttpCode(200)
+  async checkReferral(@Body() body: ReferralClaimDto, @Req() req: Request) {
+    await this.promos.consumeAttempt(null, clientIp(req));
+    const ref = await this.referrals?.lookup(body.code);
+    return ref
+      ? {
+          valid: true,
+          code: ref.code,
+          friendCredit: REFERRAL_FRIEND_CREDIT,
+          currency: REFERRAL_CURRENCY,
+        }
+      : { valid: false };
+  }
 
   @Public("signup page promo check, before sign-in; rate limited per IP")
   @Post("signup/promo")

@@ -683,6 +683,12 @@ export const API_CATALOG = {
     params: "body: code, planId, interval",
     store: ["backend-only billing collections"],
   },
+  "POST /api/billing/signup/referral": {
+    summary:
+      "Signup page: whether a referral code is real (shows $25 off on first purchase); never says who owns it; rate-limited per IP.",
+    params: "body: code",
+    store: ["backend-only billing collections"],
+  },
   "POST /api/billing/change/preview": {
     summary:
       "Previews a plan change: prorated charge now (upgrade), prorated account credit now (downgrade), or the period-end date (annual → monthly), with the line-by-line breakdown.",
@@ -884,7 +890,7 @@ export const API_CATALOG = {
   },
   "POST /api/billing/referral/claim": {
     summary:
-      "A new user who signed up from a referral link is attributed to the referrer (first code wins; new customers only). Both get $25 credit after the new user's first payment.",
+      "A new user who signed up from a referral link is attributed to the referrer (first code wins; new customers only). The new user gets $25 of credits for their first purchase; the referrer gets $25 after that first payment.",
     store: ["referral_attributions"],
     check: { skip: "user write" },
   },

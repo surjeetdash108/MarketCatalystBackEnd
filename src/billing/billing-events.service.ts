@@ -892,6 +892,11 @@ export class BillingEventsService implements OnModuleInit {
     if (await this.accountDeleted(inv.uid)) return;
     await this.ensureCustomer(inv.uid, inv.customerId);
     const status = this.paymentStatus(inv, event);
+    // The code used at checkout (promo or referral), shown in Purchase history.
+    const promoCode =
+      inv.subscriptionId && inv.billingReason === "subscription_create"
+        ? await this.promoCodeFor(inv.subscriptionId)
+        : null;
     await this.db
       .collection(BILLING_COLLECTIONS.payments)
       .doc(inv.id)
@@ -910,6 +915,8 @@ export class BillingEventsService implements OnModuleInit {
           subtotal: inv.subtotal,
           discountAmount: inv.discountAmount,
           creditApplied: inv.creditApplied,
+          creditDiscount: inv.creditDiscount ?? 0,
+          promoCode,
           amountRefunded: inv.amountRefunded,
           // Line items (description, period, amount, proration flag), incl.
           // discount and credit lines — what Manage Plan history and the admin

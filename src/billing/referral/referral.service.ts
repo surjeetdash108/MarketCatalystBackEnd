@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
 import { AppClock } from "../../common/app-clock";
 import { FirebaseAdminService } from "../../common/firebase-admin.provider";
 import { SubscriptionsService } from "../../plans/subscriptions.service";
+import { CreditsService } from "../credits/credits.service";
 import { emailHash } from "../retention/email-normalise";
 import {
   BILLING_PROVIDER,
@@ -18,17 +19,20 @@ import {
  *   - A friend who signs up from the link is attributed to the referrer
  *     (referral_attributions/{friendUid}, first code wins) — only as a
  *     first-time customer, never with their own code. Typing the code at
- *     checkout attributes the same way. There is no discount: the friend
- *     pays the full price the first time.
+ *     checkout attributes the same way.
+ *   - The friend gets REFERRAL_FRIEND_CREDIT as Market Catalyst credits as
+ *     soon as the code is attributed (credits/{uid}). Credits are only ever
+ *     spent on a payment, so it works as money off the first purchase: the
+ *     checkout uses them automatically ($39 plan − $25 credit = $14 today).
+ *     Granted once per friend (credit_grants/referral-friend-{uid}).
  *   - When the friend's first real charge succeeds (above $0, not a free
- *     trial), BOTH get account credit (Stripe customer balance, used on their
- *     next invoices): the friend REFERRAL_FRIEND_CREDIT, the referrer
- *     REFERRAL_REWARD while they still have an active plan. Once per friend
+ *     trial), the referrer gets REFERRAL_REWARD as account credit (Stripe
+ *     customer balance) while they still have an active plan. Once per friend
  *     (referral_rewards/{friendUid}); the credit calls are idempotent.
  */
 export const REFERRAL_REWARD = 2500;
 export const REFERRAL_FRIEND_CREDIT = 2500;
-/** @deprecated The friend now gets credit after paying, not a discount. */
+/** @deprecated The friend gets credits at signup, used on the first payment. */
 export const REFERRAL_FRIEND_DISCOUNT = REFERRAL_FRIEND_CREDIT;
 export const REFERRAL_CURRENCY = "USD";
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -38,7 +42,7 @@ export type ReferralCodeResult =
       eligible: true;
       code: string;
       reward: number;
-      /** Always 0: the friend pays full price, then gets friendCredit. */
+      /** Always 0: the friend gets friendCredit as credits, used at checkout. */
       friendDiscount: number;
       friendCredit: number;
       currency: string;
@@ -74,6 +78,7 @@ export class ReferralService {
     @Optional()
     @Inject(BILLING_PROVIDER)
     private readonly provider: BillingProvider | null = null,
+    @Optional() private readonly credits: CreditsService | null = null,
   ) {}
 
   private get db() {
@@ -160,7 +165,38 @@ export class ReferralService {
       });
       return true;
     });
+    if (created) await this.ensureFriendCredit(friendUid);
     return created ? "claimed" : "already_claimed";
+  }
+
+  /** credit_grants key for the friend's signup credit (CreditsService.add idempotency). */
+  static friendGrantKey(friendUid: string): string {
+    return `referral-friend-${friendUid}`;
+  }
+
+  /**
+   * Gives a referred friend their REFERRAL_FRIEND_CREDIT as Market Catalyst
+   * credits, once. Only while they are still a first-time customer (the
+   * credit is for the first purchase). Cheap for everyone else: one read
+   * when there is no referral. Returns whether the friend has the credit.
+   */
+  async ensureFriendCredit(friendUid: string): Promise<boolean> {
+    if (!this.credits || !friendUid) return false;
+    const code = await this.attributedCode(friendUid);
+    if (!code) return false;
+    const key = ReferralService.friendGrantKey(friendUid);
+    if ((await this.db.collection("credit_grants").doc(key).get()).exists)
+      return true;
+    const ref = await this.lookup(code);
+    if (!ref || ref.uid === friendUid) return false;
+    if (!(await this.firstTimeCustomer(friendUid))) return false;
+    await this.credits.add(
+      friendUid,
+      REFERRAL_FRIEND_CREDIT,
+      `Referral credit: joined with code ${ref.code}`,
+      key,
+    );
+    return true;
   }
 
   /**
@@ -261,12 +297,19 @@ export class ReferralService {
     // Claim first: a concurrent delivery of the same event sees "pending" and
     // repeats the same idempotent credit calls, never a second credit.
     await rewardRef.set({ ...base, status: "pending" });
-    const friendCredited = await this.credit(
-      friendUid,
-      REFERRAL_FRIEND_CREDIT,
-      `Referral credit: thanks for joining with code ${ref.code}`,
-      `referral-friend-${friendUid}`,
-    );
+    // The friend's credit is normally granted when the code is attributed and
+    // spent on this payment; the same idempotent grant covers anyone who
+    // missed it (never twice: same credit_grants key).
+    let friendCredited = false;
+    if (this.credits) {
+      await this.credits.add(
+        friendUid,
+        REFERRAL_FRIEND_CREDIT,
+        `Referral credit: joined with code ${ref.code}`,
+        ReferralService.friendGrantKey(friendUid),
+      );
+      friendCredited = true;
+    }
     let status: RewardOutcome;
     if (!(await this.referrerActive(ref.uid))) status = "referrer_inactive";
     else
@@ -281,7 +324,7 @@ export class ReferralService {
     await rewardRef.set({
       ...base,
       status,
-      friendStatus: friendCredited ? "credited" : "no_billing_account",
+      friendStatus: friendCredited ? "credited" : "no_credits_service",
       creditedAt: this.clock.nowIso(),
     });
     this.logger.log(

@@ -507,7 +507,6 @@ export class EmailService {
       unsubscribeHtml: "",
       code,
       minutes: String(minutes),
-      verifyUrl: `${this.appUrl}/verify-email`,
     });
     await this.sender.send({
       tag: "verification_code",

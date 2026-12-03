@@ -17,6 +17,8 @@ export interface HistoryEntry {
   currency: string | null;
   planId: string | null;
   invoiceId: string | null;
+  /** The promo/referral code or credits used ("MC25ABCD", "Retention offer", "Credits $25.00"), else null. */
+  coupon: string | null;
 }
 
 type Rec = Record<string, unknown>;
@@ -38,6 +40,7 @@ export function describeEvent(e: Rec): HistoryEntry {
     amount: null,
     currency: null,
     invoiceId: null,
+    coupon: null as string | null,
     planId: (to?.planId as string) ?? (from?.planId as string) ?? null,
   };
   switch (e.type) {
@@ -69,7 +72,13 @@ export function describeEvent(e: Rec): HistoryEntry {
       const d = to as Rec | null;
       const what = d?.percentOff != null ? `${d.percentOff}% off` : "A discount";
       const src = d?.source === "retention" ? "retention offer" : d?.code ? `code ${String(d.code)}` : "promo";
-      return { ...base, kind: "discount", title: `${what} applied (${src})`, detail: null };
+      return {
+        ...base,
+        kind: "discount",
+        title: `${what} applied (${src})`,
+        detail: null,
+        coupon: d?.source === "retention" ? "Retention offer" : d?.code ? String(d.code) : null,
+      };
     }
     case "launch_trial":
       return { ...base, kind: "trial", title: `${name(to?.planId)} access granted at launch`, detail: day(to?.endsAt) ? `Until ${day(to?.endsAt)}.` : null };
@@ -97,8 +106,13 @@ export function describeEvent(e: Rec): HistoryEntry {
 export function describePayment(p: Rec): HistoryEntry[] {
   const at = String(p.paymentDate ?? p.updatedAt ?? "");
   const currency = String(p.currency ?? "USD");
-  const base = { at, currency, planId: (p.planId as string) ?? null, invoiceId: (p.paymentId as string) ?? null };
+  const base = { at, currency, planId: (p.planId as string) ?? null, invoiceId: (p.paymentId as string) ?? null, coupon: null as string | null };
   const out: HistoryEntry[] = [];
+  const credits = Number(p.creditDiscount ?? 0);
+  const code = typeof p.promoCode === "string" && p.promoCode ? p.promoCode : null;
+  const money = (n: number) => `$${(n / 100).toFixed(2)}`;
+  // What made this payment cheaper: the code, Market Catalyst credits, or both.
+  const coupon = [code, credits > 0 ? `Credits ${money(credits)}` : null].filter(Boolean).join(" + ") || null;
   const lines = Array.isArray(p.lines) ? (p.lines as Rec[]) : [];
   const credit = lines.filter((l) => l.description === "Credit to your account balance").reduce((a, l) => a + Number(l.amount ?? 0), 0);
   const amount = Number(p.amount ?? 0);
@@ -113,9 +127,13 @@ export function describePayment(p: Rec): HistoryEntry[] {
       title: p.billingReason === "subscription_update" ? `Charged for the change to ${plan}` : p.billingReason === "subscription_cycle" ? `Renewal of ${plan}` : `Payment for ${plan}`,
       detail: Number(p.creditApplied ?? 0) > 0 ? `Account credit used: ${(Number(p.creditApplied) / 100).toFixed(2)} ${currency}` : null,
       amount,
+      coupon,
     });
   else if (Number(p.creditApplied ?? 0) > 0)
-    out.push({ ...base, kind: "payment", type: "payment", title: `Renewal of ${plan} paid with account credit`, detail: null, amount: 0 });
+    out.push({ ...base, kind: "payment", type: "payment", title: `Renewal of ${plan} paid with account credit`, detail: null, amount: 0, coupon });
+  else if (p.paymentStatus === "SUCCESS" && (Number(p.discountAmount ?? 0) > 0 || credits > 0))
+    // Nothing charged because a code or credits covered it (e.g. a 100% code): $0, with the code.
+    out.push({ ...base, kind: "payment", type: "payment", title: `Payment for ${plan}`, detail: null, amount: 0, coupon });
   if (credit > 0)
     out.push({ ...base, kind: "credit", type: "credit", title: `Credit to your account (change to ${plan})`, detail: "Used automatically on your next invoice(s); not refunded to your card.", amount: -credit });
   if (Number(p.amountRefunded ?? 0) > 0)
@@ -124,7 +142,18 @@ export function describePayment(p: Rec): HistoryEntry[] {
 }
 
 export function buildTimeline(events: Rec[], payments: Rec[]): HistoryEntry[] {
-  return [...events.map(describeEvent), ...payments.flatMap(describePayment)]
+  // A code used at checkout also shows on the "Subscribed" / "Started a free
+  // trial" line (a trial's first invoice is $0, so it has no payment line).
+  const firstCodes = payments
+    .filter((p) => p.billingReason === "subscription_create" && typeof p.promoCode === "string" && p.promoCode)
+    .map((p) => ({ planId: p.planId, at: Date.parse(String(p.paymentDate ?? p.updatedAt ?? "")), code: String(p.promoCode) }));
+  const withCode = (e: HistoryEntry): HistoryEntry => {
+    if (e.coupon || e.type !== "subscribed") return e;
+    const t = Date.parse(e.at);
+    const m = firstCodes.find((c) => c.planId === e.planId && Math.abs(c.at - t) < 86_400_000);
+    return m ? { ...e, coupon: m.code } : e;
+  };
+  return [...events.map(describeEvent).map(withCode), ...payments.flatMap(describePayment)]
     .filter((e) => e.at)
     .sort((a, b) => b.at.localeCompare(a.at));
 }

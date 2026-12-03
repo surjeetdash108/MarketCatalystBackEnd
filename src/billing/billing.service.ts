@@ -9,6 +9,7 @@ import { emailHash } from "./retention/email-normalise";
 import { buildTimeline } from "./history-format";
 import { EmailVerificationService } from "../account/email-verification.service";
 import { CreditsService } from "./credits/credits.service";
+import { ReferralService } from "./referral/referral.service";
 import { freeDaysLeft, freeWindowEnd } from "../common/et-calendar";
 import {
   BadRequestException,
@@ -17,6 +18,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from "@nestjs/common";
@@ -212,6 +214,8 @@ const MIN_TRIAL_MS = 3_600_000;
 
 @Injectable()
 export class BillingService {
+  private readonly logger = new Logger(BillingService.name);
+
   constructor(
     private readonly firebase: FirebaseAdminService,
     private readonly access: BillingAccessService,
@@ -221,7 +225,17 @@ export class BillingService {
     private readonly config: ConfigService,
     private readonly verification: EmailVerificationService,
     @Optional() private readonly credits?: CreditsService,
+    @Optional() private readonly referrals?: ReferralService,
   ) {}
+
+  /** A referred friend's signup credit, granted once (no-op for everyone else). */
+  private async ensureReferralCredit(uid: string): Promise<void> {
+    try {
+      await this.referrals?.ensureFriendCredit(uid);
+    } catch (err) {
+      this.logger.warn(`referral credit for ${uid} not granted: ${String(err)}`);
+    }
+  }
 
   /** Market Catalyst credits can be used only with a provider that applies them (Stripe). */
   private creditsUsable(provider: BillingProvider | null): boolean {
@@ -423,6 +437,12 @@ export class BillingService {
     const price = this.priceRef(input.planId, input.interval);
     let discount: AppliedDiscount | null = null;
     let promo: { code: string; description: string } | null = null;
+    if (input.promoCode && this.referrals) {
+      // A friend's referral code typed at checkout: "Apply" attaches it (as the
+      // Settings box does), so its credit shows in this summary at once.
+      if (await this.referrals.lookup(input.promoCode))
+        await this.referrals.claim(uid, input.promoCode).catch(() => "invalid");
+    }
     if (input.promoCode) {
       const v = await this.promos.validate({
         code: input.promoCode,
@@ -449,6 +469,7 @@ export class BillingService {
         }
       : null;
     const trialWindow = await this.trialWindowFor(uid);
+    await this.ensureReferralCredit(uid);
     // Credits come off a payment made today, so never on a free trial.
     const creditsAvailable = this.creditsUsable(provider)
       ? await this.credits.available(uid)
@@ -625,6 +646,7 @@ export class BillingService {
     // Credits the customer chose to use: reserved now (a newer checkout replaces
     // an older checkout's reservation), spent when the payment succeeds.
     let creditAmount = 0;
+    await this.ensureReferralCredit(uid);
     if (input.useCredits && !trialWindow && this.creditsUsable(provider)) {
       await this.credits.release(uid, "A new checkout replaced an earlier one");
       const promoOff = discount
@@ -1100,6 +1122,7 @@ export class BillingService {
   // ── billing page ──────────────────────────────────────────────────────
 
   async summary(uid: string) {
+    await this.ensureReferralCredit(uid);
     const live = await this.access.subscriptionsLive();
     const effective = await this.subscriptions.forUser(uid);
     const m = await this.mirror(uid);
@@ -1209,8 +1232,8 @@ export class BillingService {
       .collection("payments")
       .where("userId", "==", uid)
       .get();
-    return snap.docs
-      .map((doc) => doc.data())
+    const rows = await this.withPromoCodes(snap.docs.map((doc) => doc.data()));
+    return rows
       .sort((a, b) =>
         String(b.paymentDate).localeCompare(String(a.paymentDate)),
       )
@@ -1225,6 +1248,10 @@ export class BillingService {
         currency: p.currency,
         discountAmount: p.discountAmount ?? 0,
         creditApplied: p.creditApplied ?? 0,
+        /** Market Catalyst credits used on this payment (e.g. a referral credit). */
+        creditDiscount: p.creditDiscount ?? 0,
+        /** The promo or referral code used at checkout, if any. */
+        promoCode: (p.promoCode as string | null | undefined) ?? null,
         amountRefunded: p.amountRefunded ?? 0,
         /** Line items; null for records written before lines were stored (show totals). */
         lines: Array.isArray(p.lines) ? (p.lines as unknown[]) : null,
@@ -1280,7 +1307,37 @@ export class BillingService {
     ]);
     return buildTimeline(
       events as Array<Record<string, unknown>>,
-      payments.docs.map((d) => d.data()),
+      await this.withPromoCodes(payments.docs.map((d) => d.data())),
+    );
+  }
+
+  /**
+   * Payment records written before the checkout code was stored on them: the
+   * code is looked up on the checkout (first payments only).
+   */
+  private async withPromoCodes(
+    rows: Array<Record<string, unknown>>,
+  ): Promise<Array<Record<string, unknown>>> {
+    return Promise.all(
+      rows.map(async (p) => {
+        if (
+          p.promoCode !== undefined ||
+          p.billingReason !== "subscription_create" ||
+          !p.subscriptionId
+        )
+          return p;
+        const c = await this.db
+          .collection("checkout_sessions")
+          .where("subscriptionId", "==", p.subscriptionId)
+          .limit(1)
+          .get();
+        return {
+          ...p,
+          promoCode: c.empty
+            ? null
+            : ((c.docs[0].data().promoCode as string | undefined) ?? null),
+        };
+      }),
     );
   }
 

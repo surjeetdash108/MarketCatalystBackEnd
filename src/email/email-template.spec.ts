@@ -20,7 +20,6 @@ const SAMPLE: Record<TemplateName, Record<string, string | boolean>> = {
     ...base,
     code: "123456",
     minutes: "10",
-    verifyUrl: "https://app.marketcatalyst.ai/verify-email",
   },
   welcome: base,
   "getting-started": base,

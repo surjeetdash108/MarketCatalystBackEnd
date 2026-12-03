@@ -123,9 +123,9 @@ export class PromoService {
   ) {}
 
   /**
-   * A friend's referral code typed at checkout: no discount (the friend pays
-   * full price); it attributes them to the referrer so both get credit after
-   * the first payment. First-time customers only, never the member's own code.
+   * A friend's referral code typed at checkout: no coupon; it attributes them
+   * to the referrer, which gives the friend $25 of credits used at checkout
+   * (the referrer is credited after the friend's first payment). First-time customers only, never the member's own code.
    */
   private async referralPromo(
     code: string,
@@ -590,7 +590,7 @@ export function describePromo(
   > & { kind?: PromoCode["kind"] },
 ): string {
   if (p.kind === "referral")
-    return `Referral: you and your friend each get $${(REFERRAL_FRIEND_CREDIT / 100).toFixed(0)} credit after your first payment`;
+    return `Referral: $${(REFERRAL_FRIEND_CREDIT / 100).toFixed(0)} off your first purchase, as credits used at checkout`;
   const what =
     p.percentOff != null
       ? `${p.percentOff}% off`
