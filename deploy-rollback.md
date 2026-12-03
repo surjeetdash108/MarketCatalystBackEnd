@@ -289,3 +289,10 @@ secrets from Secret Manager; worker has BILLING_PROVIDER=stripe.
 - Backend 918b720: live **00312-m97**, worker **00360-bcr**, premarket-job and history-backfill-job, all on `…/market-catalyst-backend@sha256:5879ab5a5d7616bc24b688b29127ecc21c64b0daa4266078cd2c6136e419ceae` (tag prod-918b720). New route `DELETE /api/admin/billing/promos/:id` (unused codes only; 409 promo_used otherwise).
 - UI 69cf820 (hosting): e9c67973550b3dda → **55eae8360fd96a9c**. Admin console > Promos (/admin/promos): number box + Generate, active codes with Copy / Deactivate / Delete, "Show inactive".
 - Roll back: live 00311-9gz, worker 00359-vqt, jobs `…@sha256:f58919740a6a044beeb8dc0da5b0d47c4db8ad19cc1ad12975ebfd4bffe1934b`; UI: re-release e9c67973550b3dda.
+
+## 2026-12-04 — Referral $25 up front, coupon in purchase history, Manage Plan redesign, Terms 12A (backend ebf9949, UI 424748b, website 464894c)
+
+- Backend ebf9949: live **00313-jqr**, worker **00361-f5m**, premarket-job and history-backfill-job, all on `…/market-catalyst-backend@sha256:2a5d6e8060f401bb5af2a2fc95eb45542aca6c3e32a3f3c3a217ce2fb73403fe` (tag prod-ebf9949). Referral friend gets $25 Market Catalyst credits when the code is attributed (used automatically at checkout); referrer still credited after the friend's first payment. New public route `POST /api/billing/signup/referral` (valid / not, per-IP limit). Payments store promoCode + creditDiscount; timeline has a coupon. OTP email has no link. Env and secrets unchanged.
+- UI 424748b (hosting): 55eae8360fd96a9c → **681e748e7ece74fa**.
+- Website 464894c: App Hosting rollout created (Terms 12A, Last Updated December 4, 2026; live).
+- Roll back: live 00312-m97, worker 00360-bcr, jobs `…@sha256:5879ab5a5d7616bc24b688b29127ecc21c64b0daa4266078cd2c6136e419ceae`; UI: re-release 55eae8360fd96a9c; website: roll out 328e0d5. Friends already granted credits keep them (credits/{uid}, credit_grants/referral-friend-{uid}).
