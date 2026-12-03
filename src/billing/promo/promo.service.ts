@@ -9,6 +9,7 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
+import { randomInt } from "crypto";
 import {
   REFERRAL_CURRENCY,
   REFERRAL_FRIEND_CREDIT,
@@ -87,6 +88,27 @@ export function normaliseCode(code: string): string {
   return String(code ?? "")
     .trim()
     .toUpperCase();
+}
+
+/**
+ * Generated promo codes: "MC" + the percent off + 4 random letters, nothing
+ * else (MC10WXYZ, MC25ABCD, MC100QRST). One-time discounts (first payment
+ * only), first-time customers only. Admins generate a fresh set whenever they
+ * want new codes; the previous code for the same discount is retired.
+ */
+export const GENERATED_PROMO_PERCENTS = [10, 25, 50, 75, 90, 100] as const;
+/** A–Z without I and O, so a code can't be misread as 1 or 0. */
+export const PROMO_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+export const GENERATED_PROMO_RE = /^MC(\d{1,3})[A-Z]{4}$/;
+
+export function generatedPromoCode(
+  percentOff: number,
+  random: (max: number) => number = randomInt,
+): string {
+  let letters = "";
+  for (let i = 0; i < 4; i++)
+    letters += PROMO_LETTERS[random(PROMO_LETTERS.length)];
+  return `MC${percentOff}${letters}`;
 }
 
 @Injectable()
@@ -242,6 +264,61 @@ export class PromoService {
       .doc(promo.id)
       .set(JSON.parse(JSON.stringify(promo)) as Record<string, unknown>);
     return promo;
+  }
+
+  /**
+   * New generated codes, one per percent (see generatedPromoCode). With
+   * retirePrevious, the earlier active "MC…" percent codes for the same
+   * discount are deactivated after the new one exists, so there is no gap.
+   */
+  async generate(
+    percents: number[],
+    opts: { retirePrevious: boolean },
+    createdBy: string | null,
+    random: (max: number) => number = randomInt,
+  ): Promise<{ created: PromoCode[]; retired: string[] }> {
+    const list = [...new Set(percents)];
+    if (!list.length || list.length > 10)
+      throw new BadRequestException("percents: 1–10 values");
+    for (const p of list)
+      if (!(Number.isInteger(p) && p >= 1 && p <= 100))
+        throw new BadRequestException("percents: whole numbers 1–100");
+    const created: PromoCode[] = [];
+    const retired: string[] = [];
+    for (const pct of list) {
+      let promo: PromoCode | null = null;
+      for (let attempt = 0; !promo; attempt++) {
+        try {
+          promo = await this.create(
+            {
+              code: generatedPromoCode(pct, random),
+              percentOff: pct,
+              duration: "once",
+              firstTimeOnly: true,
+            },
+            createdBy,
+          );
+        } catch (err) {
+          // Same letters drawn twice: draw again (a handful of tries is plenty).
+          if (!(err instanceof ConflictException) || attempt >= 9) throw err;
+        }
+      }
+      created.push(promo);
+      if (!opts.retirePrevious) continue;
+      for (const old of await this.list())
+        if (
+          old.id !== promo.id &&
+          old.active &&
+          old.kind === "standard" &&
+          old.code.startsWith("MC") &&
+          old.percentOff === pct &&
+          old.amountOff == null
+        ) {
+          await this.deactivate(old.id);
+          retired.push(old.code);
+        }
+    }
+    return { created, retired };
   }
 
   async deactivate(id: string): Promise<PromoCode> {

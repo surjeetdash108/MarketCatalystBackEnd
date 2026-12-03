@@ -5,9 +5,13 @@ import {
 } from "@nestjs/common";
 import { billingHarness, DAY, T0 } from "../../../test/support/billing-harness";
 import {
+  GENERATED_PROMO_PERCENTS,
+  GENERATED_PROMO_RE,
   GENERIC_PROMO_ERROR,
   PROMO_ATTEMPTS_PER_HOUR,
+  PROMO_LETTERS,
   PromoService,
+  generatedPromoCode,
 } from "./promo.service";
 
 function setup() {
@@ -120,6 +124,135 @@ describe("PromoService: admin create", () => {
     await expect(
       promos.create({ code: "dup", percentOff: 10, duration: "once" }, null),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe("PromoService: generated codes", () => {
+  /** Draws the given letter indexes in order, then repeats the last one. */
+  const draws = (...idx: number[]) => {
+    let i = 0;
+    return () => idx[Math.min(i++, idx.length - 1)];
+  };
+
+  it("formats MC + percent + 4 letters, with no dash or digits after the percent", () => {
+    expect(generatedPromoCode(10, draws(0, 1, 2, 3))).toBe("MC10ABCD");
+    expect(generatedPromoCode(100, draws(23))).toBe("MC100ZZZZ");
+    for (let i = 0; i < 200; i++) {
+      const c = generatedPromoCode(25);
+      expect(c).toMatch(GENERATED_PROMO_RE);
+      expect(c).not.toMatch(/[IO-]/);
+    }
+    expect(PROMO_LETTERS).toHaveLength(24);
+  });
+
+  it("creates one-time, first-time-only codes for 10/25/50/75/90/100", async () => {
+    const { promos } = setup();
+    const { created, retired } = await promos.generate(
+      [...GENERATED_PROMO_PERCENTS],
+      { retirePrevious: true },
+      "admin@example.com",
+    );
+    expect(retired).toEqual([]);
+    expect(created.map((p) => p.percentOff)).toEqual([10, 25, 50, 75, 90, 100]);
+    for (const p of created) {
+      expect(p.code).toMatch(new RegExp(`^MC${p.percentOff}[A-Z]{4}$`));
+      expect(p).toMatchObject({
+        amountOff: null,
+        duration: "once",
+        firstTimeOnly: true,
+        active: true,
+        kind: "standard",
+        appliesToPlans: [],
+        appliesToIntervals: [],
+        createdBy: "admin@example.com",
+      });
+    }
+    expect((await promos.list()).length).toBe(6);
+  });
+
+  it("retires the previous MC code for the same percent only (MC10 never retires MC100)", async () => {
+    const { promos } = setup();
+    await promos.create(
+      { code: "MC10-OLD1", percentOff: 10, duration: "once" },
+      null,
+    );
+    await promos.create(
+      { code: "MC100-OLD", percentOff: 100, duration: "once" },
+      null,
+    );
+    await promos.create(
+      { code: "SPRING10", percentOff: 10, duration: "once" },
+      null,
+    );
+    const first = await promos.generate(
+      [10],
+      { retirePrevious: true },
+      null,
+      draws(0, 0, 0, 0),
+    );
+    expect(first.created[0].code).toBe("MC10AAAA");
+    expect(first.retired).toEqual(["MC10-OLD1"]);
+    const second = await promos.generate(
+      [10],
+      { retirePrevious: true },
+      null,
+      draws(1, 1, 1, 1),
+    );
+    expect(second.retired).toEqual(["MC10AAAA"]);
+    const active = (await promos.list())
+      .filter((p) => p.active)
+      .map((p) => p.code)
+      .sort();
+    expect(active).toEqual(["MC100-OLD", "MC10BBBB", "SPRING10"]);
+  });
+
+  it("keeps earlier codes when retirePrevious is false", async () => {
+    const { promos } = setup();
+    await promos.generate(
+      [50],
+      { retirePrevious: false },
+      null,
+      draws(0, 0, 0, 0),
+    );
+    const r = await promos.generate(
+      [50],
+      { retirePrevious: false },
+      null,
+      draws(1, 1, 1, 1),
+    );
+    expect(r.retired).toEqual([]);
+    expect((await promos.list()).filter((p) => p.active)).toHaveLength(2);
+  });
+
+  it("draws new letters when a code already exists", async () => {
+    const { promos } = setup();
+    await promos.create(
+      { code: "MC25AAAA", percentOff: 25, duration: "once" },
+      null,
+    );
+    const r = await promos.generate(
+      [25],
+      { retirePrevious: false },
+      null,
+      draws(0, 0, 0, 0, 2, 2, 2, 2),
+    );
+    expect(r.created[0].code).toBe("MC25CCCC");
+  });
+
+  it("rejects bad percent lists", async () => {
+    const { promos } = setup();
+    await expect(
+      promos.generate([], { retirePrevious: true }, null),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      promos.generate([0], { retirePrevious: true }, null),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      promos.generate([101], { retirePrevious: true }, null),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      promos.generate([12.5], { retirePrevious: true }, null),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
 

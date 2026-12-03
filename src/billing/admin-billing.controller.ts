@@ -21,6 +21,7 @@ import {
 } from "./admin-billing.service";
 import {
   CreatePromoDto,
+  GeneratePromosDto,
   PriceChangeNoticeDto,
   TestClockAdvanceDto,
   TestClockListDto,
@@ -160,6 +161,19 @@ export class AdminBillingController {
   @HttpCode(201)
   createPromo(@Body() body: CreatePromoDto, @CurrentAdmin() admin: string) {
     return this.promos.create(body, admin);
+  }
+
+  @Post("promos/generate")
+  @HttpCode(201)
+  generatePromos(
+    @Body() body: GeneratePromosDto,
+    @CurrentAdmin() admin: string,
+  ) {
+    return this.promos.generate(
+      body.percents,
+      { retirePrevious: body.retirePrevious !== false },
+      admin,
+    );
   }
 
   @Post("promos/:id/deactivate")

@@ -929,6 +929,12 @@ export const API_CATALOG = {
     params: "body: CreatePromoDto",
     store: ["backend-only billing collections"],
   },
+  "POST /api/admin/billing/promos/generate": {
+    summary:
+      "Generates new one-time promo codes, MC + percent + 4 letters (MC10WXYZ), one per percent; retires the previous code for each discount unless retirePrevious is false.",
+    params: "body: GeneratePromosDto",
+    store: ["backend-only billing collections"],
+  },
   "POST /api/admin/billing/promos/:id/deactivate": {
     summary: "Deactivates a promo code.",
     store: ["backend-only billing collections"],

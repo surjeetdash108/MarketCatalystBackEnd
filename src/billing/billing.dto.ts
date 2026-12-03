@@ -142,6 +142,16 @@ export class CreatePromoDto {
   @IsOptional() @IsBoolean() firstTimeOnly?: boolean;
 }
 
+export class GeneratePromosDto {
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(100, { each: true })
+  percents: number[];
+  @IsOptional() @IsBoolean() retirePrevious?: boolean;
+}
+
 export class PriceChangeNoticeDto extends PlanTargetDto {
   @IsInt() @Min(1) newAmount: number;
   @IsISO8601() effectiveAt: string;
